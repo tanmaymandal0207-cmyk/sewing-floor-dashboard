@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+  <rect width="1280" height="320" rx="24" fill="#F8EFE9"/>
+  <rect x="24" y="24" width="1232" height="272" rx="20" fill="#FFFAF4"/>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="72" y="118" font-size="54" font-weight="700" fill="#2B231B">Sewing Floor Dashboard</text>
+    <text x="74" y="160" font-size="22" fill="#8C7E6C">Garment sewing progress vs plan · built in Power BI</text>
+    <g font-size="15" font-weight="600">
+      <rect x="72" y="196" width="104" height="34" rx="17" fill="#2B231B"/><text x="124" y="218" text-anchor="middle" fill="#F5D400">Power BI</text>
+      <rect x="186" y="196" width="134" height="34" rx="17" fill="#F1E8DE"/><text x="253" y="218" text-anchor="middle" fill="#5A5048">Power Query</text>
+      <rect x="330" y="196" width="70" height="34" rx="17" fill="#F1E8DE"/><text x="365" y="218" text-anchor="middle" fill="#5A5048">DAX</text>
+      <rect x="410" y="196" width="148" height="34" rx="17" fill="#F1E8DE"/><text x="484" y="218" text-anchor="middle" fill="#5A5048">SVG / HTML visuals</text>
+      <rect x="568" y="196" width="108" height="34" rx="17" fill="#F1E8DE"/><text x="622" y="218" text-anchor="middle" fill="#5A5048">PBIP · TMDL</text>
+    </g>
+  </g>
+  <!-- rack -->
+  <g transform="translate(760 54)">
+    <rect x="0" y="18" width="420" height="10" rx="5" fill="#2B231B"/>
+    <rect x="6" y="18" width="10" height="200" rx="5" fill="#2B231B"/>
+    <rect x="404" y="18" width="10" height="200" rx="5" fill="#2B231B"/>
+    <rect x="-12" y="212" width="444" height="10" rx="5" fill="#2B231B"/>
+    <g fill="none" stroke="#9A6A3A" stroke-width="3">
+      <path d="M70 28 v10 l-26 14 h52 z"/><path d="M150 28 v10 l-26 14 h52 z"/><path d="M230 28 v10 l-26 14 h52 z"/><path d="M310 28 v10 l-26 14 h52 z"/>
+    </g>
+    <!-- garments: fill level = completion -->
+    <g>
+      <rect x="46" y="52" width="48" height="44" rx="6" fill="#E9DED1"/><rect x="46" y="58" width="48" height="38" rx="6" fill="#7A6250"/>
+      <rect x="122" y="52" width="56" height="120" rx="10" fill="#E9DED1"/><rect x="122" y="66" width="56" height="106" rx="10" fill="#9E8571"/>
+      <rect x="206" y="52" width="48" height="150" rx="8" fill="#E9DED1"/><rect x="206" y="64" width="48" height="138" rx="8" fill="#5E4A3C"/>
+      <rect x="286" y="52" width="48" height="64" rx="8" fill="#E9DED1"/><rect x="286" y="70" width="48" height="46" rx="8" fill="#B8A089"/>
+    </g>
+    <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">
+      <rect x="48" y="100" width="44" height="22" rx="11" fill="#2B231B"/><text x="70" y="115" fill="#F5D400">90%</text>
+      <rect x="128" y="176" width="44" height="22" rx="11" fill="#2B231B"/><text x="150" y="191" fill="#F5D400">95%</text>
+      <rect x="208" y="180" width="44" height="22" rx="11" fill="#2B231B"/><text x="230" y="195" fill="#F5D400">91%</text>
+      <rect x="288" y="120" width="44" height="22" rx="11" fill="#2B231B"/><text x="310" y="135" fill="#F5D400">73%</text>
+    </g>
+  </g>
+</svg>
