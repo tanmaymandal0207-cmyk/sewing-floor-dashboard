@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "Sewing Floor"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "f9f89f06-8d9f-4ae4-8acf-385e045e9d69"
+  }
+}

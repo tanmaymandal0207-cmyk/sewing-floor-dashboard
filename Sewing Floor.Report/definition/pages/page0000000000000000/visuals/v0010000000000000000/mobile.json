@@ -1,0 +1,40 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainerMobileState/2.10.0/schema.json",
+  "position": {
+    "x": 0,
+    "y": 54,
+    "z": 2000,
+    "height": 78,
+    "width": 324,
+    "tabOrder": 100
+  },
+  "objects": {
+    "data": [],
+    "general": [],
+    "selection": [],
+    "layout": [
+      {
+        "properties": {
+          "rowCount": {
+            "expr": {
+              "Literal": {
+                "Value": "2L"
+              }
+            }
+          },
+          "columnCount": {
+            "expr": {
+              "Literal": {
+                "Value": "4L"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "shapeCustomRectangle": [],
+    "outline": [],
+    "fillCustom": [],
+    "value": []
+  }
+}
