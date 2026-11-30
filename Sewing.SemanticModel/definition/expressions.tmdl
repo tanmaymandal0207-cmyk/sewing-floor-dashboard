@@ -1,0 +1,77 @@
+expression pFilePath = "C:\SewingDashboard\data\SEWING_REPORT.xlsx" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 3633e8a7-f382-47df-aa75-3a9b4baa73d6
+
+	annotation PBI_ResultType = Text
+
+	annotation PBI_NavigationStepName = Navigation
+
+expression pAssetFolder = "C:\SewingDashboard\assets" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: a2e1758f-f59b-4730-8de7-58ee0ef78564
+
+	annotation PBI_ResultType = Text
+
+	annotation PBI_NavigationStepName = Navigation
+
+expression srcBook =
+		let
+		    Source = Excel.Workbook(File.Contents(pFilePath), null, true)
+		in
+		    Source
+	lineageTag: 9a56b77e-cc46-4a7a-92f6-76236e132459
+
+	annotation PBI_ResultType = Table
+
+expression fnPromoteAt =
+		(tbl as table, headerText as text) as table =>
+		let
+		    Rows      = Table.ToRows(tbl),
+		    HdrPos    = List.PositionOf(
+		                    List.Transform(Rows, each List.Contains(List.Transform(_, (v) => Text.Trim(Text.From(v ?? ""))), headerText)),
+		                    true),
+		    Skipped   = Table.Skip(tbl, HdrPos),
+		    Promoted  = Table.PromoteHeaders(Skipped, [PromoteAllScalars = true]),
+		    // trim header names ("TOP " / " TODAY" style issues)
+		    CleanHdr  = Table.TransformColumnNames(Promoted, Text.Trim),
+		    // drop fully blank helper columns (Column1, Column2 ...)
+		    KeepCols  = List.Select(Table.ColumnNames(CleanHdr), each not Text.StartsWith(_, "Column")),
+		    Result    = Table.SelectColumns(CleanHdr, KeepCols)
+		in
+		    Result
+	lineageTag: 655c2d4b-1085-47a9-b3d8-ca491f5adc90
+
+	annotation PBI_ResultType = Function
+
+expression MapPO =
+		let
+		    // private mapping file next to the workbook: RealPO -> MaskedPO (keep it out of anything you share)
+		    Folder = Text.BeforeDelimiter(pFilePath, "\", {0, RelativePosition.FromEnd}),
+		    Src    = Csv.Document(File.Contents(Folder & "\PO_Map.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+		    Hdr    = Table.PromoteHeaders(Src, [PromoteAllScalars = true]),
+		    Typed  = Table.TransformColumnTypes(Hdr, {{"RealPO", type text}, {"MaskedPO", type text}}),
+		    Rec    = Record.FromList(Typed[MaskedPO], Typed[RealPO])
+		in
+		    Rec
+	lineageTag: a58aa096-284d-497d-bacb-893d56f8aec5
+
+	annotation PBI_ResultType = Record
+
+expression fnMaskPO =
+		(po as nullable text) as nullable text =>
+		    if po = null or po = "" then po
+		    else Record.FieldOrDefault(MapPO, po,
+		        // fallback for a PO missing from PO_Map.csv: still masked (prefix 49), flagged in DQ_Log
+		        "49" & Text.PadStart(Text.From(Number.Mod(Number.From(po) * 48271, 99999989)), 8, "0"))
+	lineageTag: cf38b0d5-21b4-4a0a-ae96-b45e3ca2bb87
+
+	annotation PBI_ResultType = Function
+
+expression fnMaskText =
+		(t as nullable text) as nullable text =>
+		    if t = null then null
+		    else List.Accumulate(
+		        List.Distinct(List.Select(Text.SplitAny(t, " -/,.:;()#|"), each Record.HasFields(MapPO, _))),
+		        t, (s, tok) => Text.Replace(s, tok, Record.Field(MapPO, tok)))
+	lineageTag: 4dec50a1-4851-4572-8573-a7a3356b5ee0
+
+	annotation PBI_ResultType = Function
+

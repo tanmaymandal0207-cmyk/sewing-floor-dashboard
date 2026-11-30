@@ -1,0 +1,25 @@
+relationship d0b4c277-8960-46d2-aff4-9eebc4512e04
+	fromColumn: FactSewing.Date
+	toColumn: DimDate.Date
+
+relationship a03a0a4f-d8b0-49cb-a1fa-f5f798e5d843
+	fromColumn: FactSewing.Line
+	toColumn: DimLine.Line
+
+relationship 9e4ea66e-1357-4236-831d-9960bbb6a9bc
+	fromColumn: FactSewing.POKey
+	toColumn: DimPO.POKey
+
+relationship ca2f8bd5-74d3-4a5b-95e2-67522d067c75
+	fromColumn: FactPlan.Date
+	toColumn: DimDate.Date
+
+relationship 0153c45d-9ca5-4753-93b7-7cbcce722be3
+	fromColumn: FactPlan.POKey
+	toColumn: DimPO.POKey
+
+relationship 5dc2e553-92ad-4775-8d71-de2a4895df40
+	isActive: false
+	fromColumn: DimPO.ExFactory
+	toColumn: DimDate.Date
+

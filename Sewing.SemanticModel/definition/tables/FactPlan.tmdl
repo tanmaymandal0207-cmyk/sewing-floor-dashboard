@@ -1,0 +1,55 @@
+table FactPlan
+	lineageTag: 3ec55603-f5aa-414a-97c5-e72825c35896
+
+	column POKey
+		dataType: string
+		isHidden
+		lineageTag: 3aa58f9c-dbaf-4cfc-bfcd-ab7d5c93a39c
+		summarizeBy: none
+		sourceColumn: POKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Date
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: cfd08734-259c-48e2-9827-a24d0335364b
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column PlanQty
+		dataType: double
+		formatString: #,0
+		lineageTag: 71e9629f-284b-4406-85b2-7333fee36d19
+		summarizeBy: sum
+		sourceColumn: PlanQty
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactPlan = m
+		mode: import
+		source =
+				let
+				    Starts   = Table.Group(FactSewing, {"POKey"}, {{"FirstSew", each List.Min([Date]), type date}}),
+				    Joined   = Table.NestedJoin(Starts, {"POKey"}, DimPO, {"POKey"}, "po", JoinKind.Inner),
+				    Expanded = Table.ExpandTableColumn(Joined, "po", {"ExFactory", "OrderQty"}),
+				    Valid    = Table.SelectRows(Expanded, each [OrderQty] <> null and [OrderQty] > 0),
+				    Days     = Table.AddColumn(Valid, "PlanDays", each
+				                  let s   = [FirstSew],
+				                      e   = if [ExFactory] = null or [ExFactory] < s then s else [ExFactory],
+				                      all = List.Dates(s, Duration.Days(e - s) + 1, #duration(1, 0, 0, 0)),
+				                      wd  = List.Select(all, (d) => Date.DayOfWeek(d, Day.Monday) < 6)
+				                  in  if List.IsEmpty(wd) then {s} else wd),
+				    PerDay   = Table.AddColumn(Days, "PlanQty", each [OrderQty] / List.Count([PlanDays]), type number),
+				    Exploded = Table.ExpandListColumn(Table.SelectColumns(PerDay, {"POKey", "PlanDays", "PlanQty"}), "PlanDays"),
+				    Renamed  = Table.RenameColumns(Exploded, {{"PlanDays", "Date"}}),
+				    Typed    = Table.TransformColumnTypes(Renamed, {{"Date", type date}, {"PlanQty", type number}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table
+

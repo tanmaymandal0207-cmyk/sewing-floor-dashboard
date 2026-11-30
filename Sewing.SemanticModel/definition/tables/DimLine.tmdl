@@ -1,0 +1,54 @@
+table DimLine
+	lineageTag: 42ed909b-c411-4b3b-9288-f21441743512
+
+	column Line
+		dataType: int64
+		formatString: 0
+		lineageTag: fcbeae23-cca9-4bf9-866b-8542701514ae
+		summarizeBy: none
+		sourceColumn: Line
+
+		annotation SummarizationSetBy = Automatic
+
+	column LineName
+		dataType: string
+		lineageTag: 57c4ed5c-3ab8-492b-aa08-6c6e333d2554
+		summarizeBy: none
+		sourceColumn: LineName
+
+		annotation SummarizationSetBy = Automatic
+
+	column GridRow
+		dataType: int64
+		formatString: 0
+		lineageTag: 38068c78-287d-4349-aa14-00008b0b93b4
+		summarizeBy: none
+		sourceColumn: GridRow
+
+		annotation SummarizationSetBy = Automatic
+
+	column GridCol
+		dataType: int64
+		formatString: 0
+		lineageTag: e61a5ae1-827b-4660-9450-668a5aa7f1e8
+		summarizeBy: none
+		sourceColumn: GridCol
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimLine = m
+		mode: import
+		source =
+				let
+				    Lines   = List.Sort(List.Distinct(FactSewing[Line])),
+				    T       = Table.FromList(Lines, Splitter.SplitByNothing(), {"Line"}),
+				    Typed   = Table.TransformColumnTypes(T, {{"Line", Int64.Type}}),
+				    Label   = Table.AddColumn(Typed, "LineName", each "L" & Text.PadStart(Text.From([Line]), 2, "0"), type text),
+				    // 4 x 7 grid for the line-load matrix
+				    GridRow = Table.AddColumn(Label, "GridRow", each Number.RoundUp([Line] / 7), Int64.Type),
+				    GridCol = Table.AddColumn(GridRow, "GridCol", each Number.Mod([Line] - 1, 7) + 1, Int64.Type)
+				in
+				    GridCol
+
+	annotation PBI_ResultType = Table
+

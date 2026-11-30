@@ -1,0 +1,55 @@
+table Assets
+	isHidden
+	lineageTag: 85ee2d01-7970-4d94-b61f-97758f96c083
+
+	column Asset
+		dataType: string
+		isHidden
+		lineageTag: 8c95ed29-7d55-4d57-94c5-d34716641316
+		summarizeBy: none
+		sourceColumn: Asset
+
+		annotation SummarizationSetBy = Automatic
+
+	column Chunk
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: adde8263-17f5-4b14-aaae-354c07cef9fe
+		summarizeBy: none
+		sourceColumn: Chunk
+
+		annotation SummarizationSetBy = Automatic
+
+	column Text
+		dataType: string
+		isHidden
+		lineageTag: 556894b7-d0ef-47de-b155-f86c25423647
+		summarizeBy: none
+		sourceColumn: Text
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Assets = m
+		mode: import
+		source =
+				let
+				    Source   = Folder.Files(pAssetFolder),
+				    Images   = Table.SelectRows(Source, each List.Contains({".png", ".webp", ".jpg", ".jpeg"}, Text.Lower([Extension]))),
+				    Uri      = Table.AddColumn(Images, "Uri", each
+				                  let ext  = Text.Lower(Text.AfterDelimiter([Extension], ".")),
+				                      mime = if ext = "jpg" then "jpeg" else ext
+				                  in  "data:image/" & mime & ";base64," & Binary.ToText([Content], BinaryEncoding.Base64), type text),
+				    Asset    = Table.AddColumn(Uri, "Asset", each Text.Lower(Text.BeforeDelimiter([Name], ".", {0, RelativePosition.FromEnd})), type text),
+				    Parts    = Table.AddColumn(Asset, "Parts", each
+				                  let u = [Uri], n = Number.RoundUp(Text.Length(u) / 30000)
+				                  in  List.Transform({0 .. n - 1}, (i) => [Chunk = i, Text = Text.Middle(u, i * 30000, 30000)])),
+				    Slim     = Table.SelectColumns(Parts, {"Asset", "Parts"}),
+				    Rows     = Table.ExpandListColumn(Slim, "Parts"),
+				    Cols     = Table.ExpandRecordColumn(Rows, "Parts", {"Chunk", "Text"}),
+				    Typed    = Table.TransformColumnTypes(Cols, {{"Chunk", Int64.Type}, {"Text", type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table
+

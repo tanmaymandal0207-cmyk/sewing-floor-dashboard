@@ -1,0 +1,133 @@
+table DimDate
+	lineageTag: b28ea78e-b7f0-4ea7-ac8b-0d3bd297714d
+
+	column Date
+		dataType: dateTime
+		formatString: d mmm
+		lineageTag: 2e2f6917-adf9-495c-b672-0057e45682c6
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: 7a6b8364-1a41-4f92-903d-e1b6206e0dbe
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		formatString: 0
+		lineageTag: f0b655a6-e7b2-4a07-a44c-16b2f5c66b48
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: string
+		lineageTag: e70f84e5-793a-4f4b-bb71-8e79c24e4f66
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: MonthSort
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthSort
+		dataType: int64
+		formatString: 0
+		lineageTag: 9bcb4e38-e578-47a9-a1a9-afc7179bd24c
+		summarizeBy: none
+		sourceColumn: MonthSort
+
+		annotation SummarizationSetBy = Automatic
+
+	column WeekStart
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 9f74aa53-91ac-4d3d-b4a4-dec36f7ce08d
+		summarizeBy: none
+		sourceColumn: WeekStart
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Day
+		dataType: int64
+		formatString: 0
+		lineageTag: 14d75007-26c7-4d1f-aa2f-009117a5dc6e
+		summarizeBy: none
+		sourceColumn: Day
+
+		annotation SummarizationSetBy = Automatic
+
+	column DayName
+		dataType: string
+		lineageTag: cdaa2680-833c-4a80-a953-70e6ec267b48
+		summarizeBy: none
+		sourceColumn: DayName
+
+		annotation SummarizationSetBy = Automatic
+
+	column DayOfWeekNo
+		dataType: int64
+		formatString: 0
+		lineageTag: a584b9f3-c81d-4707-9a9e-fcf6ef518c78
+		summarizeBy: none
+		sourceColumn: DayOfWeekNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column IsProductionDay
+		dataType: boolean
+		lineageTag: 6ca9063d-d849-4a94-bbb7-5c6b25fa7a83
+		summarizeBy: none
+		sourceColumn: IsProductionDay
+
+		annotation SummarizationSetBy = Automatic
+
+	column InProductionRange
+		dataType: boolean
+		lineageTag: 1f111382-c346-4e11-b4ce-7b07121685ef
+		summarizeBy: none
+		sourceColumn: InProductionRange
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimDate = m
+		mode: import
+		source =
+				let
+				    MinD    = List.Min({List.Min(FactSewing[Date]), List.Min(List.RemoveNulls(DimPO[ExFactory]))}),
+				    MaxD    = List.Max({List.Max(FactSewing[Date]), List.Max(List.RemoveNulls(DimPO[ExFactory]))}),
+				    StartD  = Date.StartOfMonth(MinD),
+				    EndD    = Date.EndOfMonth(MaxD),
+				    Dates   = List.Dates(StartD, Duration.Days(EndD - StartD) + 1, #duration(1, 0, 0, 0)),
+				    T       = Table.FromList(Dates, Splitter.SplitByNothing(), {"Date"}),
+				    Typed   = Table.TransformColumnTypes(T, {{"Date", type date}}),
+				    AddCols = Table.AddColumn(Typed, "Year", each Date.Year([Date]), Int64.Type),
+				    M1      = Table.AddColumn(AddCols, "MonthNo", each Date.Month([Date]), Int64.Type),
+				    M2      = Table.AddColumn(M1, "Month", each Text.Upper(Date.ToText([Date], "MMM-yy")), type text),   // matches sheet "MAR-26"
+				    M3      = Table.AddColumn(M2, "MonthSort", each Date.Year([Date]) * 100 + Date.Month([Date]), Int64.Type),
+				    W1      = Table.AddColumn(M3, "WeekStart", each Date.StartOfWeek([Date], Day.Monday), type date),
+				    D1      = Table.AddColumn(W1, "Day", each Date.Day([Date]), Int64.Type),
+				    D2      = Table.AddColumn(D1, "DayName", each Date.ToText([Date], "ddd"), type text),
+				    D3      = Table.AddColumn(D2, "DayOfWeekNo", each Date.DayOfWeek([Date], Day.Monday) + 1, Int64.Type),
+				    ProdDays = List.Buffer(List.Distinct(FactSewing[Date])),
+				    FirstP   = List.Min(ProdDays),
+				    LastP    = List.Max(ProdDays),
+				    WD      = Table.AddColumn(D3, "IsProductionDay", each List.Contains(ProdDays, [Date]), type logical),
+				    // chart window: first to last production date
+				    InRange = Table.AddColumn(WD, "InProductionRange", each [Date] >= FirstP and [Date] <= LastP, type logical)
+				in
+				    InRange
+
+	annotation PBI_ResultType = Table
+

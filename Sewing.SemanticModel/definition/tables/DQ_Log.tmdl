@@ -1,0 +1,57 @@
+table DQ_Log
+	lineageTag: 6ec706b6-01b7-4665-8ed2-7a497ac58239
+
+	column Source
+		dataType: string
+		lineageTag: 30ae5e22-8d7b-497b-bfbf-ccbcadcc710f
+		summarizeBy: none
+		sourceColumn: Source
+
+		annotation SummarizationSetBy = Automatic
+
+	column Check
+		dataType: string
+		lineageTag: 60dd6141-29ee-49f9-a08d-f2c04beab929
+		summarizeBy: none
+		sourceColumn: Check
+
+		annotation SummarizationSetBy = Automatic
+
+	column Count
+		dataType: string
+		lineageTag: 37c75b4d-ab47-4f72-a492-b727dfd457a6
+		summarizeBy: none
+		sourceColumn: Count
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DQ_Log = m
+		mode: import
+		source =
+				let
+				    OrdSrc      = fnPromoteAt(srcBook{[Item = "Order sheet", Kind = "Sheet"]}[Data], "Purch.Doc."),
+				    TBA         = Table.RowCount(Table.SelectRows(OrdSrc, each [#"Purch.Doc."] <> null and (try Number.From([#"Purch.Doc."]) otherwise null) = null)),
+				    DupPO       = Table.RowCount(Table.SelectRows(Table.Group(DimPO, {"PO"}, {{"n", each Table.RowCount(_)}}), each [n] > 1)),
+				    Orph        = Table.RowCount(Table.SelectRows(DimPO, each [IsOrphan])),
+				    QtyMis      = Table.RowCount(Table.SelectRows(FactSewing, each [DQ_QtyMismatch])),
+				    ColUnmapped = Table.RowCount(Table.SelectRows(Table.Distinct(Table.SelectColumns(FactSewing, {"ColourKey"})),
+				                    each not List.Contains(MapColour[ColourKey], [ColourKey]))),
+				    ColRaw      = List.Count(List.Distinct(FactSewing[Colour_Raw])),
+				    ColStd      = List.Count(List.Distinct(FactSewing[Colour])),
+				    POFallback  = Table.RowCount(Table.SelectRows(DimPO, each Text.StartsWith([PO], "49"))),
+				    PRNo        = Table.RowCount(Table.SelectRows(FactSewing, each [PR_No] <> null)),
+				    Rows        = {
+				        {"Order sheet", "PO = 'TBA' (excluded from DimPO)", TBA},
+				        {"Order sheet", "PO repeated across groups (KT10 TOP/BOTTOM) -> key PO|Group", DupPO},
+				        {"DATA", "PO|Group in production but not in Order sheet (orphan)", Orph},
+				        {"DATA", "QTY. <> Shift A + Shift B", QtyMis},
+				        {"DATA", "Colour values not in MapColour", ColUnmapped},
+				        {"DATA", "Raw colour variants -> standard colours", Text.From(ColRaw) & " -> " & Text.From(ColStd)},
+				        {"All", "POs not found in PO_Map.csv (masked by fallback, prefix 49)", POFallback},
+				        {"DATA", "PR NO populated (inconsistent use: line nos / POs / 'M3')", PRNo}},
+				    Result      = #table(type table [Source = text, Check = text, Count = any], Rows)
+				in
+				    Result
+
+	annotation PBI_ResultType = Table
+

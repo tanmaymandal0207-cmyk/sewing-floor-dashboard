@@ -1,0 +1,188 @@
+table DimPO
+	lineageTag: fda54a95-82e4-4661-8935-117a376ac5a2
+
+	column POKey
+		dataType: string
+		isHidden
+		lineageTag: fe94d747-876e-4d3a-a10a-6f1aa13e0c60
+		summarizeBy: none
+		sourceColumn: POKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column PO
+		dataType: string
+		lineageTag: 48418ca0-032d-4daf-bade-814f56d29f4e
+		summarizeBy: none
+		sourceColumn: PO
+
+		annotation SummarizationSetBy = Automatic
+
+	column StyleGroup
+		dataType: string
+		lineageTag: b3d4239f-00d2-48fc-8177-8ad4d0932433
+		summarizeBy: none
+		sourceColumn: StyleGroup
+
+		annotation SummarizationSetBy = Automatic
+
+	column Style
+		dataType: string
+		lineageTag: 6d758303-871f-4cc6-9e57-370dd602669c
+		summarizeBy: none
+		sourceColumn: Style
+
+		annotation SummarizationSetBy = Automatic
+
+	column Material
+		dataType: string
+		lineageTag: e479cb46-2b60-40f6-8392-64371274cfee
+		summarizeBy: none
+		sourceColumn: Material
+
+		annotation SummarizationSetBy = Automatic
+
+	column DocDate
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: d4ef77cb-8495-4c6c-8665-0c730a497d57
+		summarizeBy: none
+		sourceColumn: DocDate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DeliveryDate
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 2e8a7832-2019-4a58-9ac8-4bff9d292ad3
+		summarizeBy: none
+		sourceColumn: DeliveryDate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column ExFactory
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: a7d09cf3-3dd2-4dc4-9ac6-270119f07d34
+		summarizeBy: none
+		sourceColumn: ExFactory
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DelFlow
+		dataType: string
+		lineageTag: 82173449-fe11-4353-8bec-091f1707fccc
+		summarizeBy: none
+		sourceColumn: DelFlow
+
+		annotation SummarizationSetBy = Automatic
+
+	column OrderQty
+		dataType: int64
+		formatString: 0
+		lineageTag: 070dd3ce-eeb9-45e7-be09-40ae6d617ff3
+		summarizeBy: none
+		sourceColumn: OrderQty
+
+		annotation SummarizationSetBy = Automatic
+
+	column SrcRows
+		dataType: int64
+		formatString: 0
+		lineageTag: eb0ed39f-1874-4a70-8b34-d82a50d08d29
+		summarizeBy: none
+		sourceColumn: SrcRows
+
+		annotation SummarizationSetBy = Automatic
+
+	column IsOrphan
+		dataType: boolean
+		lineageTag: 8c5d3a2e-af25-4397-b3b6-302520418c1a
+		summarizeBy: none
+		sourceColumn: IsOrphan
+
+		annotation SummarizationSetBy = Automatic
+
+	column ExFactoryMonth
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 52a62698-5b0d-4e3e-b71d-31388b194d7f
+		summarizeBy: none
+		sourceColumn: ExFactoryMonth
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Garment
+		dataType: string
+		lineageTag: 3b47c2d6-2ac8-428c-b55b-2a3df798d20d
+		summarizeBy: none
+		sourceColumn: Garment
+
+		annotation SummarizationSetBy = Automatic
+
+	column StyleBase
+		dataType: string
+		lineageTag: db00d118-b5a4-4ff4-a1d6-b42c5152e031
+		summarizeBy: none
+		sourceColumn: StyleBase
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimPO = m
+		mode: import
+		source =
+				let
+				    Source     = srcBook{[Item = "Order sheet", Kind = "Sheet"]}[Data],
+				    Promoted   = fnPromoteAt(Source, "Purch.Doc."),
+				    Keep       = Table.SelectColumns(Promoted,
+				                    {"Purch.Doc.", "Style", "Material", "GROUP", "Doc. Date", "Del. Date", "Ex-Factory", "Delivery Flow", "Sch. Qty in Pcs"}),
+				    // 'TBA' POs and blank tail rows are excluded (logged in DQ_Log)
+				    ValidPO    = Table.SelectRows(Keep, each (try Number.From([#"Purch.Doc."]) otherwise null) <> null),
+				    PO         = Table.AddColumn(ValidPO, "PO", each fnMaskPO(Text.From(Number.RoundDown(Number.From([#"Purch.Doc."])))), type text),
+				    Grp        = Table.AddColumn(PO, "StyleGroup", each Text.Upper(Text.Trim(Text.From([GROUP] ?? ""))), type text),
+				    Dates      = Table.TransformColumns(Grp, {
+				                    {"Doc. Date",  each try Date.From(_) otherwise null, type date},
+				                    {"Del. Date",  each try Date.From(_) otherwise null, type date},
+				                    {"Ex-Factory", each try Date.From(_) otherwise null, type date}}),
+				    Qty        = Table.TransformColumnTypes(Dates, {{"Sch. Qty in Pcs", Int64.Type}, {"Style", type text}, {"Material", type text}, {"Delivery Flow", type text}}),
+				    POKey      = Table.AddColumn(Qty, "POKey", each [PO] & "|" & [StyleGroup], type text),
+				    // one row per key; if a PO|Group repeats (multiple materials), qty is summed
+				    Grouped    = Table.Group(POKey, {"POKey", "PO", "StyleGroup"}, {
+				                    {"Style",        each Text.Combine(List.Distinct([Style]), ", "), type text},
+				                    {"Material",     each Text.Combine(List.Distinct([Material]), ", "), type text},
+				                    {"DocDate",      each List.Min([#"Doc. Date"]), type date},
+				                    {"DeliveryDate", each List.Max([#"Del. Date"]), type date},
+				                    {"ExFactory",    each List.Max([#"Ex-Factory"]), type date},
+				                    {"DelFlow",      each List.First([#"Delivery Flow"]), type text},
+				                    {"OrderQty",     each List.Sum([#"Sch. Qty in Pcs"]), Int64.Type},
+				                    {"SrcRows",      each Table.RowCount(_), Int64.Type}}),
+				    // add any PO|Group present in production but missing from the master (keeps RI intact, flagged)
+				    Orphans    = Table.SelectRows(
+				                    Table.Distinct(Table.SelectColumns(FactSewing, {"POKey", "PO", "StyleGroup"})),
+				                    each not List.Contains(Grouped[POKey], [POKey])),
+				    OrphansFlg = Table.AddColumn(Orphans, "IsOrphan", each true, type logical),
+				    MainFlg    = Table.AddColumn(Grouped, "IsOrphan", each false, type logical),
+				    Combined   = Table.Combine({MainFlg, OrphansFlg}),
+				    DelMonth   = Table.AddColumn(Combined, "ExFactoryMonth", each if [ExFactory] = null then null else Date.StartOfMonth([ExFactory]), type date),
+				    // Garment = the 8 product lines on the dashboard (KT10 TOP/BOTTOM sets fold into the thermal lines)
+				    Garment    = Table.AddColumn(DelMonth, "Garment", each
+				                    if [StyleGroup] = "TOP" then "THERMAL TOP"
+				                    else if [StyleGroup] = "BOTTOM" then "THERMAL BOTTOM"
+				                    else [StyleGroup], type text),
+				    // StyleBase = "1301(TP GY)" -> "1301" ; first style when a PO|Group carries several
+				    StyleBase  = Table.AddColumn(Garment, "StyleBase", each
+				                    let st = Text.Trim(Text.BeforeDelimiter([Style] ?? "", ","))
+				                    in  if st = "" then "UNMAPPED" else Text.Upper(Text.Trim(Text.BeforeDelimiter(st, "("))), type text)
+				in
+				    StyleBase
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,216 @@
+table FactSewing
+	lineageTag: b7c1502b-3607-45e0-8c68-63439c49d495
+
+	column Date
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: aa454994-561c-4503-80af-caf9ec4285d6
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Line
+		dataType: int64
+		formatString: 0
+		lineageTag: d90e41ba-fcdb-4ea2-b2e9-9a9abd569644
+		summarizeBy: none
+		sourceColumn: Line
+
+		annotation SummarizationSetBy = Automatic
+
+	column LineDayKey
+		dataType: string
+		isHidden
+		lineageTag: 663d7856-1622-4d1f-a678-86d9bfa300bd
+		summarizeBy: none
+		sourceColumn: LineDayKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column POKey
+		dataType: string
+		isHidden
+		lineageTag: e5db474c-0369-4ea4-824b-89a99c810561
+		summarizeBy: none
+		sourceColumn: POKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column PO
+		dataType: string
+		lineageTag: d56f1daa-5701-4432-8c6e-6d94408cabf5
+		summarizeBy: none
+		sourceColumn: PO
+
+		annotation SummarizationSetBy = Automatic
+
+	column Buyer
+		dataType: string
+		lineageTag: fa10cc7a-b623-48bd-b4ec-94757dedfb3b
+		summarizeBy: none
+		sourceColumn: Buyer
+
+		annotation SummarizationSetBy = Automatic
+
+	column StyleGroup
+		dataType: string
+		lineageTag: 5ced9fe2-7d9e-40bb-abae-d98bf0996bdc
+		summarizeBy: none
+		sourceColumn: StyleGroup
+
+		annotation SummarizationSetBy = Automatic
+
+	column Style_Raw
+		dataType: string
+		lineageTag: 480db78f-47de-428b-8604-74fc51a6f59e
+		summarizeBy: none
+		sourceColumn: Style_Raw
+
+		annotation SummarizationSetBy = Automatic
+
+	column StyleBase
+		dataType: string
+		lineageTag: 4ba9d3cf-4df7-4e1c-be55-5bdb2cab32db
+		summarizeBy: none
+		sourceColumn: StyleBase
+
+		annotation SummarizationSetBy = Automatic
+
+	column StyleVariant
+		dataType: string
+		lineageTag: a745d5a3-adf9-4c68-9c72-e9977f2496bc
+		summarizeBy: none
+		sourceColumn: StyleVariant
+
+		annotation SummarizationSetBy = Automatic
+
+	column Colour_Raw
+		dataType: string
+		lineageTag: 7127e4a4-3e2a-41c5-a7b6-b22ba23516ca
+		summarizeBy: none
+		sourceColumn: Colour_Raw
+
+		annotation SummarizationSetBy = Automatic
+
+	column ColourKey
+		dataType: string
+		isHidden
+		lineageTag: 587b3632-ba0b-4144-bacc-021a6cb1995b
+		summarizeBy: none
+		sourceColumn: ColourKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Colour
+		dataType: string
+		lineageTag: e88a4dba-956d-4da8-832d-e8a51b14338a
+		summarizeBy: none
+		sourceColumn: Colour
+
+		annotation SummarizationSetBy = Automatic
+
+	column ShiftA
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 8f6e9035-dd4b-4f7b-ae60-5a33b1808e95
+		summarizeBy: sum
+		sourceColumn: ShiftA
+
+		annotation SummarizationSetBy = Automatic
+
+	column ShiftB
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 6ae80de9-5b79-4cde-9b50-eaf7de745816
+		summarizeBy: sum
+		sourceColumn: ShiftB
+
+		annotation SummarizationSetBy = Automatic
+
+	column Qty
+		dataType: double
+		formatString: #,0
+		lineageTag: aba4e4b5-c333-4eee-b988-1806230f52e7
+		summarizeBy: sum
+		sourceColumn: Qty
+
+		annotation SummarizationSetBy = Automatic
+
+	column Qty_Sheet
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: aa0c314a-2542-4304-a1aa-5e48eb2fbb26
+		summarizeBy: none
+		sourceColumn: Qty_Sheet
+
+		annotation SummarizationSetBy = Automatic
+
+	column DQ_QtyMismatch
+		dataType: boolean
+		lineageTag: 24941393-7c3a-4b62-8ffd-a41745ec2ea9
+		summarizeBy: none
+		sourceColumn: DQ_QtyMismatch
+
+		annotation SummarizationSetBy = Automatic
+
+	column PR_No
+		dataType: string
+		lineageTag: ef0a513e-6cd5-4569-9003-843a1672e432
+		summarizeBy: none
+		sourceColumn: PR_No
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactSewing = m
+		mode: import
+		source =
+				let
+				    Source     = srcBook{[Item = "Table1", Kind = "Table"]}[Data],
+				    Keep       = Table.SelectColumns(Source,
+				                    {"DATE", "BUYER", "Style Group", "STYLE", "COLOUR", "P O NO.", "LINE NO", "SHIFT A", "SHIFT B", "QTY.", "PR NO"},
+				                    MissingField.UseNull),
+				    Renamed    = Table.RenameColumns(Keep, {
+				                    {"DATE", "Date"}, {"BUYER", "Buyer"}, {"Style Group", "StyleGroup_Raw"}, {"STYLE", "Style_Raw"},
+				                    {"COLOUR", "Colour_Raw"}, {"P O NO.", "PO_Raw"}, {"LINE NO", "Line"}, {"SHIFT A", "ShiftA"},
+				                    {"SHIFT B", "ShiftB"}, {"QTY.", "Qty_Sheet"}, {"PR NO", "PR_No"}}),
+				    // Table1 carries ~2,400 pre-formatted blank rows -> drop on Date
+				    NonBlank   = Table.SelectRows(Renamed, each [Date] <> null and [Line] <> null),
+				    Typed      = Table.TransformColumnTypes(NonBlank, {
+				                    {"Date", type date}, {"Line", Int64.Type}, {"ShiftA", type number}, {"ShiftB", type number},
+				                    {"Qty_Sheet", type number}, {"Style_Raw", type text}, {"PR_No", type text}}),
+				    // PO as text key; avoids 4.525E+09 float issues
+				    // PR NO occasionally holds a PO number -> mask it too
+				    PRMasked   = Table.TransformColumns(Typed, {{"PR_No", fnMaskText, type text}}),
+				    // masked PO (see PO_Map.csv / fnMaskPO) – real numbers never reach the model
+				    PO         = Table.AddColumn(PRMasked, "PO", each fnMaskPO(Text.From(Number.RoundDown(Number.From([PO_Raw])))), type text),
+				    Grp        = Table.AddColumn(PO, "StyleGroup", each Text.Upper(Text.Trim([StyleGroup_Raw] ?? "")), type text),
+				    // recompute qty from shifts – sheet QTY. is a formula, recomputing guards against overwritten cells
+				    Qty        = Table.AddColumn(Grp, "Qty", each List.Sum({[ShiftA] ?? 0, [ShiftB] ?? 0}), type number),
+				    QtyCheck   = Table.AddColumn(Qty, "DQ_QtyMismatch", each [Qty] <> ([Qty_Sheet] ?? 0), type logical),
+				    // Style: "1301(TP GY)" -> base "1301", variant "TP GY"
+				    StyleBase  = Table.AddColumn(QtyCheck, "StyleBase",
+				                    each Text.Upper(Text.Trim(Text.BeforeDelimiter([Style_Raw], "("))), type text),
+				    StyleVar   = Table.AddColumn(StyleBase, "StyleVariant",
+				                    each Text.Upper(Text.Trim(Text.BetweenDelimiters([Style_Raw], "(", ")"))), type text),
+				    ColourKey  = Table.AddColumn(StyleVar, "ColourKey",
+				                    each Text.Upper(Text.Combine(List.Select(Text.Split(Text.Trim([Colour_Raw] ?? ""), " "), (s) => s <> ""), " ")), type text),
+				    MergeCol   = Table.NestedJoin(ColourKey, {"ColourKey"}, MapColour, {"ColourKey"}, "m", JoinKind.LeftOuter),
+				    ExpandCol  = Table.ExpandTableColumn(MergeCol, "m", {"Std_Colour"}),
+				    Colour     = Table.AddColumn(ExpandCol, "Colour", each [Std_Colour] ?? [ColourKey], type text),
+				    // relationship key to DimPO (PO alone is NOT unique: KT10 POs carry TOP + BOTTOM)
+				    POKey      = Table.AddColumn(Colour, "POKey", each [PO] & "|" & [StyleGroup], type text),
+				    LineDayKey = Table.AddColumn(POKey, "LineDayKey", each Date.ToText([Date], "yyyyMMdd") & "|" & Text.From([Line]), type text),
+				    Final      = Table.SelectColumns(LineDayKey, {
+				                    "Date", "Line", "LineDayKey", "POKey", "PO", "Buyer", "StyleGroup", "Style_Raw", "StyleBase",
+				                    "StyleVariant", "Colour_Raw", "ColourKey", "Colour", "ShiftA", "ShiftB", "Qty", "Qty_Sheet", "DQ_QtyMismatch", "PR_No"})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table
+

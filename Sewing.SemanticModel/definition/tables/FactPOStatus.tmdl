@@ -1,0 +1,190 @@
+table FactPOStatus
+	lineageTag: a1867d24-8212-4c4b-803d-8db3c431a3c3
+
+	column Vendor
+		dataType: string
+		lineageTag: 34a04875-0db9-4ae8-bb9e-5c7a225d2991
+		summarizeBy: none
+		sourceColumn: Vendor
+
+		annotation SummarizationSetBy = Automatic
+
+	column Style
+		dataType: string
+		lineageTag: 4cb4bcd4-25ac-4cf3-8b11-9fafab38ce7a
+		summarizeBy: none
+		sourceColumn: Style
+
+		annotation SummarizationSetBy = Automatic
+
+	column Material
+		dataType: string
+		lineageTag: ee12822c-68c2-4fe4-86a5-59a0a38ebde3
+		summarizeBy: none
+		sourceColumn: Material
+
+		annotation SummarizationSetBy = Automatic
+
+	column DocDate
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: bacbc48c-f1f6-46b2-a64c-5683a0cf2213
+		summarizeBy: none
+		sourceColumn: DocDate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DeliveryDate
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: e8198248-784f-4ae6-85d7-db3f1815ce18
+		summarizeBy: none
+		sourceColumn: DeliveryDate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DelFlowSeason
+		dataType: string
+		lineageTag: bb1367a7-39e9-42ca-9620-3c6c9706b6fc
+		summarizeBy: none
+		sourceColumn: DelFlowSeason
+
+		annotation SummarizationSetBy = Automatic
+
+	column SchQty
+		dataType: double
+		formatString: #,0
+		lineageTag: efadbf41-b44c-41a1-88c6-23c0f98d3250
+		summarizeBy: sum
+		sourceColumn: SchQty
+
+		annotation SummarizationSetBy = Automatic
+
+	column CutQty
+		dataType: double
+		formatString: #,0
+		lineageTag: 70db1a5f-8823-4bba-8d8c-1a29b4293a28
+		summarizeBy: sum
+		sourceColumn: CutQty
+
+		annotation SummarizationSetBy = Automatic
+
+	column StitchQty
+		dataType: double
+		formatString: #,0
+		lineageTag: 5d6b31b9-49e2-4322-868a-1103f5a5109b
+		summarizeBy: sum
+		sourceColumn: StitchQty
+
+		annotation SummarizationSetBy = Automatic
+
+	column GRN
+		dataType: double
+		formatString: #,0
+		lineageTag: 180bd3a8-6f0f-49f7-830c-a03512c1bcf6
+		summarizeBy: sum
+		sourceColumn: GRN
+
+		annotation SummarizationSetBy = Automatic
+
+	column InTransit
+		dataType: double
+		formatString: #,0
+		lineageTag: d1bf1cc7-32e1-43cb-a34d-f4f2be17d98a
+		summarizeBy: none
+		sourceColumn: InTransit
+
+		annotation SummarizationSetBy = Automatic
+
+	column RFD
+		dataType: double
+		formatString: #,0
+		lineageTag: 02da9328-4e1d-40c0-8c5f-9342a195cc19
+		summarizeBy: none
+		sourceColumn: RFD
+
+		annotation SummarizationSetBy = Automatic
+
+	column RFI
+		dataType: double
+		formatString: #,0
+		lineageTag: acbd5370-6af9-4427-a304-5b36b9abe58a
+		summarizeBy: none
+		sourceColumn: RFI
+
+		annotation SummarizationSetBy = Automatic
+
+	column FinalStatus
+		dataType: string
+		lineageTag: 9e34d5f1-beb3-4920-b752-1fb3dd70a00f
+		summarizeBy: none
+		sourceColumn: FinalStatus
+
+		annotation SummarizationSetBy = Automatic
+
+	column Remarks
+		dataType: string
+		lineageTag: df508924-93ea-486c-ab35-69c913577977
+		summarizeBy: none
+		sourceColumn: Remarks
+
+		annotation SummarizationSetBy = Automatic
+
+	column PO
+		dataType: string
+		lineageTag: 710b466d-b577-461f-95f0-9f22e5a9a085
+		summarizeBy: none
+		sourceColumn: PO
+
+		annotation SummarizationSetBy = Automatic
+
+	column Pending
+		dataType: double
+		formatString: #,0
+		lineageTag: 08a264de-97de-422f-a696-e9ccaf7a48c2
+		summarizeBy: sum
+		sourceColumn: Pending
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactPOStatus = m
+		mode: import
+		source =
+				let
+				    Source     = srcBook{[Item = "Base (2)", Kind = "Sheet"]}[Data],
+				    Promoted   = fnPromoteAt(Source, "Purch.Doc."),
+				    Keep       = Table.SelectColumns(Promoted, {
+				                    "Vendor", "Style", "Material", "Purch.Doc.", "Doc. Date", "Del. Date", "Delivery Flow",
+				                    "Sch. Qty in Pcs", "Cut Qty", "Stitch Qty", "GRN", "In-Transit", "RFD", "RFI", "Final Status", "Status//Remarks"}),
+				    ValidPO    = Table.SelectRows(Keep, each (try Number.From([#"Purch.Doc."]) otherwise null) <> null),
+				    PO         = Table.AddColumn(ValidPO, "PO", each fnMaskPO(Text.From(Number.RoundDown(Number.From([#"Purch.Doc."])))), type text),
+				    // 'X' placeholders in Cut/Stitch -> null (not zero)
+				    Nums       = Table.TransformColumns(PO, {
+				                    {"Sch. Qty in Pcs", each try Number.From(_) otherwise null, type number},
+				                    {"Cut Qty",         each try Number.From(_) otherwise null, type number},
+				                    {"Stitch Qty",      each try Number.From(_) otherwise null, type number},
+				                    {"GRN",             each try Number.From(_) otherwise 0, type number},
+				                    {"In-Transit",      each try Number.From(_) otherwise 0, type number},
+				                    {"RFD",             each try Number.From(_) otherwise 0, type number},
+				                    {"RFI",             each try Number.From(_) otherwise 0, type number},
+				                    {"Doc. Date",       each try Date.From(_) otherwise null, type date},
+				                    {"Del. Date",       each try Date.From(_) otherwise null, type date}}),
+				    Status     = Table.TransformColumns(Nums, {{"Final Status", each Text.Proper(Text.Trim(Text.From(_ ?? ""))), type text}}),
+				    // Pending recomputed = Sch - (GRN + InTransit + RFD + RFI)   (same as sheet formula)
+				    Pending    = Table.AddColumn(Status, "Pending", each [#"Sch. Qty in Pcs"] - ([GRN] + [#"In-Transit"] + [RFD] + [RFI]), type number),
+				    // Remarks column mixes dates and text -> keep as text
+				    Remarks    = Table.TransformColumns(Pending, {{"Status//Remarks", each if _ = null then null else fnMaskText(Text.From(_)), type text}}),
+				    Renamed    = Table.RenameColumns(Remarks, {
+				                    {"Sch. Qty in Pcs", "SchQty"}, {"Cut Qty", "CutQty"}, {"Stitch Qty", "StitchQty"}, {"In-Transit", "InTransit"},
+				                    {"Final Status", "FinalStatus"}, {"Status//Remarks", "Remarks"}, {"Delivery Flow", "DelFlowSeason"},
+				                    {"Doc. Date", "DocDate"}, {"Del. Date", "DeliveryDate"}}),
+				    Final      = Table.RemoveColumns(Renamed, {"Purch.Doc."})
+				in
+				    Final
+
+	annotation PBI_ResultType = Table
+

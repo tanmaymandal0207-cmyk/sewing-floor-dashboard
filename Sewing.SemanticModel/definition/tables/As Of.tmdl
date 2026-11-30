@@ -1,0 +1,14 @@
+table 'As Of'
+	lineageTag: 4a85ea42-a539-4b84-bbfb-be6ace4cecfa
+
+	column Date
+		formatString: d mmm yyyy
+		lineageTag: 9e7869ee-32c5-4f71-9609-be2d48eb1303
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Date]
+
+	partition 'As Of' = calculated
+		mode: import
+		source = CALENDAR ( MIN ( FactSewing[Date] ), MAX ( FactSewing[Date] ) )
+

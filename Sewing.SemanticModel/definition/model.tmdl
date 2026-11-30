@@ -1,0 +1,30 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-IN
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["pFilePath","pAssetFolder","srcBook","fnPromoteAt","FactSewing","DimPO","FactPlan","FactPOStatus","DimDate","DimLine","MapColour","Assets","GarmentGeo","DQ_Log","MapPO","fnMaskPO","fnMaskText"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode","DaxQueryView_Desktop"]
+
+ref table FactSewing
+ref table DimPO
+ref table FactPlan
+ref table FactPOStatus
+ref table DimDate
+ref table DimLine
+ref table MapColour
+ref table Assets
+ref table GarmentGeo
+ref table DQ_Log
+ref table 'As Of'
+ref table Grain
+ref table _Measures
+
+ref cultureInfo en-US
+

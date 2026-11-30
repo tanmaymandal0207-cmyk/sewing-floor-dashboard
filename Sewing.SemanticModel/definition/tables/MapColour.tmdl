@@ -1,0 +1,49 @@
+table MapColour
+	isHidden
+	lineageTag: 5b3760ff-0e6c-4a98-b7bd-dd2116883f85
+
+	column ColourKey
+		dataType: string
+		isHidden
+		lineageTag: 5be84d9c-dcc6-47ee-ac98-c1d8eaddbf51
+		summarizeBy: none
+		sourceColumn: ColourKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Std_Colour
+		dataType: string
+		isHidden
+		lineageTag: 37459491-27a0-4dcf-930d-4ea33eb162a7
+		summarizeBy: none
+		sourceColumn: Std_Colour
+
+		annotation SummarizationSetBy = Automatic
+
+	column Needs_Verify
+		dataType: string
+		isHidden
+		lineageTag: 3d65e8ea-b959-4839-ba08-2dc682f81bef
+		summarizeBy: none
+		sourceColumn: Needs_Verify
+
+		annotation SummarizationSetBy = Automatic
+
+	partition MapColour = m
+		mode: import
+		source =
+				let
+				    Source  = Csv.Document(File.Contents(Text.BeforeDelimiter(pFilePath, "\", {0, RelativePosition.FromEnd}) & "\Colour_Map.csv"),
+				                           [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Hdr     = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Keep    = Table.SelectColumns(Hdr, {"Raw_Colour", "Std_Colour", "Needs_Verify"}),
+				    // join key = normalised raw text (trim + collapse spaces + upper)
+				    AddKey  = Table.AddColumn(Keep, "ColourKey",
+				                each Text.Upper(Text.Combine(List.Select(Text.Split(Text.Trim([Raw_Colour]), " "), (s) => s <> ""), " ")), type text),
+				    Dedup   = Table.Distinct(AddKey, {"ColourKey"}),
+				    Result  = Table.SelectColumns(Dedup, {"ColourKey", "Std_Colour", "Needs_Verify"})
+				in
+				    Result
+
+	annotation PBI_ResultType = Table
+

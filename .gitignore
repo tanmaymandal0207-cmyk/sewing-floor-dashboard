@@ -1,0 +1,13 @@
+# Power BI local / cache files
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.pbix.bak
+
+# Private: real source workbook and real PO map are never committed
+*.real.xlsx
+PO_Map.real.csv
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store

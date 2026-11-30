@@ -1,0 +1,38 @@
+table Grain
+	lineageTag: 248e1270-e6bd-4c44-aa00-6d4ffd3df866
+
+	column Grain
+		lineageTag: 1475c575-3a0e-4f2a-bc02-7f1a7e5df052
+		summarizeBy: none
+		sourceColumn: [Value1]
+		sortByColumn: 'Grain Order'
+
+		relatedColumnDetails
+			groupByColumn: 'Grain Fields'
+
+	column 'Grain Fields'
+		isHidden
+		lineageTag: d2520c40-eba5-44e1-8d98-42dff5c0ae6b
+		summarizeBy: none
+		sourceColumn: [Value2]
+
+		extendedProperty ParameterMetadata =
+				{
+				  "kind": 2,
+				  "version": 3
+				}
+
+	column 'Grain Order'
+		isHidden
+		lineageTag: 4f2433bb-482d-41a7-b333-431709631734
+		summarizeBy: none
+		sourceColumn: [Value3]
+
+	partition Grain = calculated
+		mode: import
+		source =
+				{
+				    ("Daily", NAMEOF('DimDate'[Date]), 0),
+				    ("Monthly", NAMEOF('DimDate'[Month]), 1)
+				}
+

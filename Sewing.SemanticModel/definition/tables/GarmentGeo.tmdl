@@ -1,0 +1,135 @@
+table GarmentGeo
+	isHidden
+	lineageTag: f658f5cb-6c00-4ed0-8cc8-3c13b8165890
+
+	column Garment
+		dataType: string
+		isHidden
+		lineageTag: 2768bf4e-3b68-449b-ab56-889ac7e2a97c
+		summarizeBy: none
+		sourceColumn: Garment
+
+		annotation SummarizationSetBy = Automatic
+
+	column Sort
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 23658b7d-4131-4904-9e7e-0acce9c00276
+		summarizeBy: none
+		sourceColumn: Sort
+
+		annotation SummarizationSetBy = Automatic
+
+	column X
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 1f6fe1d2-c6c4-4259-ab25-3b76748f1801
+		summarizeBy: none
+		sourceColumn: X
+
+		annotation SummarizationSetBy = Automatic
+
+	column Y
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: c8b5c9f2-39c9-4a8b-9398-384f7f0b80d9
+		summarizeBy: none
+		sourceColumn: Y
+
+		annotation SummarizationSetBy = Automatic
+
+	column W
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 3a3341b6-90eb-4e43-b60b-3fc2951b2873
+		summarizeBy: none
+		sourceColumn: W
+
+		annotation SummarizationSetBy = Automatic
+
+	column H
+		dataType: double
+		isHidden
+		formatString: #,0
+		lineageTag: 464a62ec-18a1-4dbc-b17b-f6570281b19a
+		summarizeBy: none
+		sourceColumn: H
+
+		annotation SummarizationSetBy = Automatic
+
+	column Stem
+		dataType: string
+		isHidden
+		lineageTag: 042b701d-d24a-4ad2-afe2-3844b3c0f33f
+		summarizeBy: none
+		sourceColumn: Stem
+
+		annotation SummarizationSetBy = Automatic
+
+	column ImgAsset
+		dataType: string
+		isHidden
+		lineageTag: c7d5aa40-2735-46f1-b254-348e60d59553
+		summarizeBy: none
+		sourceColumn: ImgAsset
+
+		annotation SummarizationSetBy = Automatic
+
+	column MaskAsset
+		dataType: string
+		isHidden
+		lineageTag: 54e0426e-5021-4190-bf74-90a7da84a9f5
+		summarizeBy: none
+		sourceColumn: MaskAsset
+
+		annotation SummarizationSetBy = Automatic
+
+	column ThumbAsset
+		dataType: string
+		isHidden
+		lineageTag: ff4b2ecd-998f-41a6-afd8-e7149abb59db
+		summarizeBy: none
+		sourceColumn: ThumbAsset
+
+		annotation SummarizationSetBy = Automatic
+
+	column Label
+		dataType: string
+		isHidden
+		lineageTag: 40d23ea2-97e1-4318-8ee8-c9154f41bccb
+		summarizeBy: none
+		sourceColumn: Label
+		sortByColumn: Sort
+
+		annotation SummarizationSetBy = Automatic
+
+	partition GarmentGeo = m
+		mode: import
+		source =
+				let
+				    Source = #table(
+				        type table [Garment = text, Sort = Int64.Type, X = number, Y = number, W = number, H = number, Stem = text],
+				        {
+				            {"TRUNK", 1, 246, 213, 138, 112, "trunk"},
+				            {"PANTY", 2, 381, 214, 124, 99, "panty"},
+				            {"VEST", 3, 500, 206, 122, 259, "vest"},
+				            {"BRIEF", 4, 620, 214, 127, 112, "brief"},
+				            {"THERMAL TOP", 5, 736, 201, 180, 283, "thermal_top"},
+				            {"THERMAL BOTTOM", 6, 908, 212, 118, 390, "thermal_bottom"},
+				            {"PAYJAMA", 7, 1018, 214, 148, 392, "payjama"},
+				            {"SHORTS", 8, 1152, 213, 153, 144, "shorts"}
+				        }),
+				    // asset names (lower-case file stems in pAssetFolder)
+				    Img   = Table.AddColumn(Source, "ImgAsset",   each "g_" & [Stem], type text),
+				    Mask  = Table.AddColumn(Img,    "MaskAsset",  each "m_" & [Stem], type text),
+				    Thumb = Table.AddColumn(Mask,   "ThumbAsset", each "t_" & [Stem], type text),
+				    Label = Table.AddColumn(Thumb,  "Label",      each Text.Proper([Garment]), type text)
+				in
+				    Label
+
+	annotation PBI_ResultType = Table
+
