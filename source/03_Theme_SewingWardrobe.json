@@ -1,0 +1,50 @@
+{
+  "name": "Sewing Wardrobe",
+  "dataColors": ["#C8925A", "#2B231B", "#F5D400", "#8C7E6C", "#B8955A", "#6F5A46", "#D6C7A6", "#5F8A4C", "#C4533F", "#A89C8A"],
+  "background": "#FFFAF4",
+  "foreground": "#2B231B",
+  "tableAccent": "#C8925A",
+  "good": "#5F8A4C",
+  "neutral": "#E0A030",
+  "bad": "#C4533F",
+  "maximum": "#C8925A",
+  "center": "#EADFCF",
+  "minimum": "#F3E9DC",
+  "textClasses": {
+    "callout": { "fontSize": 30, "fontFace": "Segoe UI Semibold", "color": "#2B231B" },
+    "title":   { "fontSize": 12, "fontFace": "Segoe UI Semibold", "color": "#8C7E6C" },
+    "header":  { "fontSize": 12, "fontFace": "Segoe UI Semibold", "color": "#2B231B" },
+    "label":   { "fontSize": 10, "fontFace": "Segoe UI", "color": "#8C7E6C" }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "background": [{ "show": true, "color": { "solid": { "color": "#FFFAF4" } }, "transparency": 0 }],
+        "border": [{ "show": false, "radius": 16 }],
+        "dropShadow": [{ "show": false }],
+        "visualHeader": [{ "show": false }],
+        "title": [{ "fontColor": { "solid": { "color": "#8C7E6C" } }, "fontSize": 12, "fontFamily": "Segoe UI Semibold" }],
+        "padding": [{ "top": 10, "bottom": 10, "left": 14, "right": 14 }]
+      }
+    },
+    "page": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#F8EFE9" } }, "transparency": 0 }],
+        "outspace": [{ "color": { "solid": { "color": "#F8EFE9" } }, "transparency": 0 }]
+      }
+    },
+    "tableEx": {
+      "*": {
+        "grid": [{ "gridVertical": false, "gridHorizontal": true, "gridHorizontalColor": { "solid": { "color": "#EADFCE" } }, "rowPadding": 6 }],
+        "columnHeaders": [{ "fontColor": { "solid": { "color": "#8C7E6C" } }, "backColor": { "solid": { "color": "#FFFAF4" } } }],
+        "values": [{ "fontColor": { "solid": { "color": "#2B231B" } }, "backColor": { "solid": { "color": "#FFFAF4" } }, "backColorSecondary": { "solid": { "color": "#FFFAF4" } } }]
+      }
+    },
+    "lineClusteredColumnComboChart": {
+      "*": {
+        "categoryAxis": [{ "labelColor": { "solid": { "color": "#8C7E6C" } }, "gridlineShow": false }],
+        "valueAxis": [{ "labelColor": { "solid": { "color": "#8C7E6C" } }, "gridlineColor": { "solid": { "color": "#EADFCE" } } }]
+      }
+    }
+  }
+}

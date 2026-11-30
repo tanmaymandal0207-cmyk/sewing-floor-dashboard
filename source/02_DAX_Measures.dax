@@ -1,0 +1,898 @@
+// =====================================================================
+//  SEWING DASHBOARD – DATA MODEL + DAX
+// =====================================================================
+//  RELATIONSHIPS (all single-direction, 1 -> *)
+//    DimDate[Date]     1 -> * FactSewing[Date]
+//    DimLine[Line]     1 -> * FactSewing[Line]
+//    DimPO[POKey]      1 -> * FactSewing[POKey]
+//    DimDate[Date]     1 -> * DimPO[ExFactory]      (INACTIVE – used via USERELATIONSHIP)
+//    FactPOStatus      – no relationship; reconciled by PO via TREATAS
+//
+//  Mark DimDate as Date table. Sort DimDate[Month] by DimDate[MonthSort].
+//  Hide FactSewing[Qty_Sheet], keys, and raw columns from report view.
+//  Create an empty table "_Measures" and home all measures there.
+// =====================================================================
+
+
+// ---------- Output -------------------------------------------------
+Sewn Qty =
+SUM ( FactSewing[Qty] )
+
+Production Days =
+CALCULATE ( DISTINCTCOUNT ( FactSewing[Date] ), FactSewing[Qty] > 0 )
+
+Avg Daily Output =
+DIVIDE ( [Sewn Qty], [Production Days] )
+
+Line-Days =
+DISTINCTCOUNT ( FactSewing[LineDayKey] )
+
+Avg Pcs per Line-Day =
+DIVIDE ( [Sewn Qty], [Line-Days] )
+
+Avg Active Lines per Day =
+DIVIDE ( [Line-Days], [Production Days] )
+
+// Line utilisation vs installed lines (26 today – reads DimLine so it scales)
+Line Utilisation % =
+DIVIDE ( [Avg Active Lines per Day], CALCULATE ( COUNTROWS ( DimLine ), REMOVEFILTERS ( DimLine ) ) )
+
+// ---------- Time intelligence (production calendar aware) ---------
+Sewn Qty MTD =
+TOTALMTD ( [Sewn Qty], DimDate[Date] )
+
+Sewn Qty PM =
+CALCULATE ( [Sewn Qty], DATEADD ( DimDate[Date], -1, MONTH ) )
+
+// compare per-production-day, not totals – months have 3 to 26 working days
+Avg Daily Output PM =
+CALCULATE ( [Avg Daily Output], DATEADD ( DimDate[Date], -1, MONTH ) )
+
+Avg Daily Output MoM % =
+DIVIDE ( [Avg Daily Output] - [Avg Daily Output PM], [Avg Daily Output PM] )
+
+Output 7-Day Rolling Avg =
+VAR _end = MAX ( DimDate[Date] )
+VAR _days =
+    TOPN ( 7,
+        FILTER ( ALL ( DimDate ), DimDate[Date] <= _end && DimDate[IsProductionDay] ),
+        DimDate[Date], DESC )
+RETURN
+    AVERAGEX ( _days, CALCULATE ( [Sewn Qty] ) )
+
+Last Production Date =
+CALCULATE ( MAX ( FactSewing[Date] ), REMOVEFILTERS ( DimDate ) )
+
+Output Last Day =
+CALCULATE ( [Sewn Qty], DimDate[Date] = [Last Production Date] )
+
+
+// ---------- Line performance --------------------------------------
+// Benchmark each line against its OWN product mix: line output vs the
+// plant average pcs/line-day for the same Style Group. Removes the
+// "panty lines always win" bias until SAM/manpower data is added.
+Expected Qty (Group Benchmark) =
+SUMX (
+    SUMMARIZE ( FactSewing, FactSewing[LineDayKey], FactSewing[StyleGroup] ),
+    VAR _grp = FactSewing[StyleGroup]
+    VAR _bench =
+        CALCULATE ( [Avg Pcs per Line-Day],
+            REMOVEFILTERS ( FactSewing ), REMOVEFILTERS ( DimLine ), REMOVEFILTERS ( DimPO ),
+            FactSewing[StyleGroup] = _grp )
+    RETURN _bench
+)
+
+Performance Index vs Group =
+DIVIDE ( [Sewn Qty], [Expected Qty (Group Benchmark)] )
+
+Line Rank (Pcs/Line-Day) =
+IF ( HASONEVALUE ( DimLine[Line] ),
+    RANKX ( ALLSELECTED ( DimLine[Line] ), [Avg Pcs per Line-Day], , DESC ) )
+
+// line-days running more than one PO = changeover / split-loading days
+Changeover Line-Days =
+COUNTROWS (
+    FILTER ( VALUES ( FactSewing[LineDayKey] ),
+        CALCULATE ( DISTINCTCOUNT ( FactSewing[POKey] ) ) > 1 ) )
+
+Changeover % =
+DIVIDE ( [Changeover Line-Days], [Line-Days] )
+
+Low-Output Line-Days =        // < 50% of group benchmark – drill target
+COUNTROWS (
+    FILTER ( VALUES ( FactSewing[LineDayKey] ),
+        CALCULATE ( [Performance Index vs Group] ) < 0.5 ) )
+
+
+// ---------- Order / PO progress -----------------------------------
+Order Qty =
+SUM ( DimPO[OrderQty] )
+
+// order qty only for POs that have started sewing (for completion %)
+Order Qty (Started POs) =
+CALCULATE ( [Order Qty], FILTER ( DimPO, CALCULATE ( [Sewn Qty], REMOVEFILTERS ( DimDate ) ) > 0 ) )
+
+// cumulative sewn to the end of the selected period – ignores period start
+Cum Sewn Qty =
+VAR _end = MAX ( DimDate[Date] )
+RETURN
+    CALCULATE ( [Sewn Qty], REMOVEFILTERS ( DimDate ), DimDate[Date] <= _end )
+
+PO Completion % =
+DIVIDE ( [Cum Sewn Qty], [Order Qty (Started POs)] )
+
+// balance per PO, floored at 0 so over-sewn POs don't hide shortfalls
+Sewing Balance Qty =
+SUMX ( VALUES ( DimPO[POKey] ),
+    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _s = CALCULATE ( [Cum Sewn Qty] )
+    RETURN IF ( _s > 0, MAX ( 0, _o - _s ) ) )
+
+Over-Sewn Qty =
+SUMX ( VALUES ( DimPO[POKey] ),
+    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _s = CALCULATE ( [Cum Sewn Qty] )
+    RETURN MAX ( 0, _s - _o ) )
+
+Over-Sewn POs (>2%) =
+COUNTROWS ( FILTER ( VALUES ( DimPO[POKey] ),
+    DIVIDE ( CALCULATE ( [Cum Sewn Qty] ), CALCULATE ( SUM ( DimPO[OrderQty] ) ) ) > 1.02 ) )
+
+
+// ---------- Ex-factory risk ---------------------------------------
+// Ex-factory master = Order sheet (Del. Date - 15).
+// NOTE: DATA sheet uses Del. Date - 10. Decide one rule with planning.
+Qty Sewn After Ex-Factory =
+SUMX (
+    FILTER ( FactSewing, FactSewing[Date] > RELATED ( DimPO[ExFactory] ) ),
+    FactSewing[Qty] )
+
+Late Sewing % =
+DIVIDE ( [Qty Sewn After Ex-Factory], [Sewn Qty] )
+
+As-Of Date =
+[Last Production Date]
+
+POs Past Ex-Factory with Balance =
+VAR _asof = [As-Of Date]
+RETURN
+COUNTROWS ( FILTER ( VALUES ( DimPO[POKey] ),
+    VAR _exf = CALCULATE ( MAX ( DimPO[ExFactory] ) )
+    VAR _o   = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _s   = CALCULATE ( [Sewn Qty], REMOVEFILTERS ( DimDate ) )
+    RETURN _exf < _asof && _s > 0 && _s < 0.98 * _o ) )
+
+POs Due in Window with Balance =
+VAR _asof = [As-Of Date]
+VAR _win  = 7    // days ahead to flag
+RETURN
+COUNTROWS ( FILTER ( VALUES ( DimPO[POKey] ),
+    VAR _exf = CALCULATE ( MAX ( DimPO[ExFactory] ) )
+    VAR _o   = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _s   = CALCULATE ( [Sewn Qty], REMOVEFILTERS ( DimDate ) )
+    RETURN _exf >= _asof && _exf <= _asof + _win && _s < 0.98 * _o ) )
+
+// days of sewing needed at recent pace (last 7 calendar days of output)
+Days to Complete @ Recent Pace =
+VAR _bal  = [Sewing Balance Qty]
+VAR _pace =
+    CALCULATE ( [Avg Daily Output],
+        DATESINPERIOD ( DimDate[Date], [As-Of Date], -7, DAY ) )
+RETURN IF ( _bal > 0, DIVIDE ( _bal, _pace ) )
+
+// RAG for conditional formatting on PO table
+PO Status RAG =
+VAR _asof = [As-Of Date]
+VAR _exf  = MAX ( DimPO[ExFactory] )
+VAR _pct  = [PO Completion %]
+RETURN
+    SWITCH ( TRUE (),
+        _pct >= 0.98, "Complete",
+        _exf < _asof, "Late",
+        INT ( _exf - _asof ) <= 7 && _pct < 0.8, "At Risk",
+        "On Track" )
+
+
+// ---------- Reconciliation: DATA vs Base (2) ----------------------
+// Base (2) is PO lifecycle (ERP-style). DATA starts 26-Feb-26, so POs that
+// started earlier will show a legitimate gap – review, don't auto-correct.
+Base Stitch Qty =
+CALCULATE ( SUM ( FactPOStatus[StitchQty] ), TREATAS ( VALUES ( DimPO[PO] ), FactPOStatus[PO] ) )
+
+Base Cut Qty =
+CALCULATE ( SUM ( FactPOStatus[CutQty] ), TREATAS ( VALUES ( DimPO[PO] ), FactPOStatus[PO] ) )
+
+Base GRN Qty =
+CALCULATE ( SUM ( FactPOStatus[GRN] ), TREATAS ( VALUES ( DimPO[PO] ), FactPOStatus[PO] ) )
+
+Sewn vs Base Stitch Gap =
+CALCULATE ( [Sewn Qty], REMOVEFILTERS ( DimDate ) ) - [Base Stitch Qty]
+
+POs with Stitch Gap >2% =
+COUNTROWS ( FILTER ( VALUES ( DimPO[PO] ),
+    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    RETURN ABS ( CALCULATE ( [Sewn vs Base Stitch Gap] ) ) > 0.02 * _o ) )
+
+Cut-to-Stitch WIP =            // cut but not yet stitched, Base (2)
+[Base Cut Qty] - [Base Stitch Qty]
+
+Open POs (Base) =
+CALCULATE ( COUNTROWS ( FactPOStatus ), FactPOStatus[FinalStatus] = "Open" )
+
+Pending Qty (Open POs) =
+CALCULATE ( SUM ( FactPOStatus[Pending] ), FactPOStatus[FinalStatus] = "Open" )
+
+
+// ---------- Data quality badges -----------------------------------
+DQ Qty Mismatch Rows =
+CALCULATE ( COUNTROWS ( FactSewing ), FactSewing[DQ_QtyMismatch] = TRUE () )
+
+DQ Orphan POs =
+CALCULATE ( COUNTROWS ( DimPO ), DimPO[IsOrphan] = TRUE () )
+
+
+// =====================================================================
+//  WARDROBE DASHBOARD LAYER
+//  Additions for the wardrobe page. Model changes first:
+//    FactPlan[POKey] *->1 DimPO[POKey]      FactPlan[Date] *->1 DimDate[Date]
+//    Assets, GarmentGeo, 'As Of'           – no relationships (disconnected)
+//  Garment chips / registers filter DimPO[Garment] and DimPO[StyleBase].
+// =====================================================================
+
+// ---------- Calculated tables (Modeling > New table) ---------------
+As Of =
+CALENDAR ( MIN ( FactSewing[Date] ), MAX ( FactSewing[Date] ) )
+
+// Daily / Monthly switch: create through Modeling > New parameter > Fields
+// (select DimDate[Date] and DimDate[Month]); the UI writes this table:
+// Grain = { ( "Daily", NAMEOF ( DimDate[Date] ), 0 ), ( "Monthly", NAMEOF ( DimDate[Month] ), 1 ) }
+
+
+// ---------- As-of core ----------------------------------------------
+// date chosen on the 'As Of' slicer ("Before" style);
+// with nothing chosen it falls back to the last production day
+As Of Date =
+VAR _pick = MAX ( 'As Of'[Date] )
+VAR _last = CALCULATE ( MAX ( FactSewing[Date] ), REMOVEFILTERS ( DimDate ) )
+RETURN IF ( ISFILTERED ( 'As Of'[Date] ), MIN ( _pick, _last ), _last )
+
+As Of Label =
+"As of " & FORMAT ( [As Of Date], "d mmm yyyy" )
+
+// POs that have sewing in the report – the completion denominator
+Order Qty (Production POs) =
+SUMX (
+    FILTER ( VALUES ( DimPO[POKey] ),
+        CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ),
+    CALCULATE ( SUM ( DimPO[OrderQty] ) ) )
+
+// cumulative sewn to the as-of date, capped per PO at its order qty
+Sewn Capped @AsOf =
+VAR _d = [As Of Date]
+RETURN
+SUMX (
+    FILTER ( VALUES ( DimPO[POKey] ),
+        CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ),
+    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _s = CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _d )
+    RETURN MIN ( _s, _o ) )
+
+Completion % @AsOf =
+DIVIDE ( [Sewn Capped @AsOf], [Order Qty (Production POs)] )
+
+Plan Capped @AsOf =
+VAR _d = [As Of Date]
+RETURN
+SUMX (
+    FILTER ( VALUES ( DimPO[POKey] ),
+        CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ),
+    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+    VAR _p = CALCULATE ( SUM ( FactPlan[PlanQty] ), REMOVEFILTERS ( DimDate ), FactPlan[Date] <= _d )
+    RETURN MIN ( _p, _o ) )
+
+Plan % @AsOf =
+DIVIDE ( [Plan Capped @AsOf], [Order Qty (Production POs)] )
+
+// format string:  +0.0" pts";-0.0" pts";0.0" pts"
+vs Plan pts @AsOf =
+( [Completion % @AsOf] - [Plan % @AsOf] ) * 100
+
+vs Plan Pcs @AsOf =
+[Sewn Capped @AsOf] - [Plan Capped @AsOf]
+
+Balance @AsOf =
+[Order Qty (Production POs)] - [Sewn Capped @AsOf]
+
+Sewn @AsOf =
+VAR _d = [As Of Date]
+RETURN CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _d )
+
+Sewn On AsOf Day =
+VAR _d = [As Of Date]
+RETURN CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] = _d )
+
+Plan On AsOf Day =
+VAR _d = [As Of Date]
+RETURN CALCULATE ( SUM ( FactPlan[PlanQty] ), REMOVEFILTERS ( DimDate ), FactPlan[Date] = _d )
+
+Production Days @AsOf =
+VAR _d = [As Of Date]
+RETURN CALCULATE ( DISTINCTCOUNT ( FactSewing[Date] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _d )
+
+Avg Daily @AsOf =
+DIVIDE ( [Sewn @AsOf], [Production Days @AsOf] )
+
+Late Sewn @AsOf =
+VAR _d = [As Of Date]
+RETURN
+CALCULATE (
+    SUMX ( FILTER ( FactSewing, FactSewing[Date] > RELATED ( DimPO[ExFactory] ) ), FactSewing[Qty] ),
+    REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _d )
+
+Late Sewing % @AsOf =
+DIVIDE ( [Late Sewn @AsOf], [Sewn @AsOf] )
+
+Latest Ex-Factory =
+CALCULATE ( MAX ( DimPO[ExFactory] ),
+    FILTER ( DimPO, CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ) )
+
+Lines Running @AsOf =
+VAR _d = [As Of Date]
+RETURN CALCULATE ( DISTINCTCOUNT ( FactSewing[Line] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] = _d )
+
+
+// ---------- Chart ---------------------------------------------------
+Plan Qty =
+SUM ( FactPlan[PlanQty] )
+
+// column colour (Format > Columns > fx > Field value). Works for Daily and Monthly.
+Bar Colour =
+VAR _d  = [As Of Date]
+VAR _lo = MIN ( DimDate[Date] )
+VAR _hi = MAX ( DimDate[Date] )
+RETURN
+    SWITCH ( TRUE (),
+        _d >= _lo && _d <= _hi, "#F5D400",     // bar holding the as-of date
+        _hi < _d,               "#C8925A",     // sewn (past)
+                                "#EADFCF" )    // after the as-of date
+
+Chart Title =
+"Sewn " & FORMAT ( [Sewn On AsOf Day], "#,##0" ) & " pcs on " & FORMAT ( [As Of Date], "d mmm" )
+    & "  ·  plan " & FORMAT ( [Plan On AsOf Day], "#,##0" )
+
+
+// ---------- Registers -----------------------------------------------
+Thumb URI =
+VAR _g = SELECTEDVALUE ( DimPO[Garment] )
+VAR _a = LOOKUPVALUE ( GarmentGeo[ThumbAsset], GarmentGeo[Garment], _g )
+RETURN CONCATENATEX ( FILTER ( ALL ( Assets ), Assets[Asset] = _a ), Assets[Text], "", Assets[Chunk], ASC )
+// set Data category = Image URL on this measure
+
+Register Sub =
+FORMAT ( [Sewn Capped @AsOf], "#,##0" ) & " / " & FORMAT ( [Order Qty (Production POs)], "#,##0" )
+    & "  ·  ex-fac " & FORMAT ( [Latest Ex-Factory], "d mmm" )
+
+
+// ---------- Line load -----------------------------------------------
+Line Qty @AsOf =
+[Sewn On AsOf Day]
+
+Line Cell =
+VAR _q = [Line Qty @AsOf]
+RETURN SELECTEDVALUE ( DimLine[LineName] ) & "  " &
+    IF ( ISBLANK ( _q ), "–", IF ( _q >= 1000, FORMAT ( _q / 1000, "0.0" ) & "k", FORMAT ( _q, "0" ) ) )
+
+
+// =====================================================================
+//  PICTURE: wardrobe (all) / garment out of the wardrobe (one selected)
+//  Put [Floor Picture HTML] in the "HTML Content" visual (AppSource).
+//  All coordinates are integers so the output never depends on locale.
+//  Animations are SMIL with the FINAL state in the base attributes:
+//  if a visual strips <animate>, the picture is still correct, just still.
+// =====================================================================
+Floor Picture HTML =
+VAR _d      = [As Of Date]
+VAR _selG   = IF ( ISFILTERED ( DimPO[Garment] ) && HASONEVALUE ( DimPO[Garment] ), VALUES ( DimPO[Garment] ) )
+VAR _single = NOT ISBLANK ( _selG ) && NOT ISBLANK ( LOOKUPVALUE ( GarmentGeo[Sort], GarmentGeo[Garment], _selG ) )
+VAR _asset  = ALL ( Assets )
+VAR _wardUri = CONCATENATEX ( FILTER ( _asset, Assets[Asset] = "wardrobe" ), Assets[Text], "", Assets[Chunk], ASC )
+VAR _defs =
+    "<defs><pattern id='hatch' width='9' height='9' patternUnits='userSpaceOnUse' patternTransform='rotate(35)'>"
+        & "<line x1='0' y1='0' x2='0' y2='9' stroke='#8a7a62' stroke-opacity='0.45' stroke-width='1.2'/></pattern>"
+        & "<radialGradient id='gsh'><stop offset='0' stop-color='#5a4630' stop-opacity='0.3'/><stop offset='1' stop-color='#5a4630' stop-opacity='0'/></radialGradient></defs>"
+VAR _css =
+    "<style>.seam{stroke:#2b231b;stroke-width:2.2px;stroke-dasharray:7 5}.seam.live{animation:run 1s linear infinite}"
+        & "@keyframes run{to{stroke-dashoffset:-24}}text{font-family:'Segoe UI',sans-serif}</style>"
+// per-garment numbers, all computed outside the chip/register filters
+VAR _geo =
+    ADDCOLUMNS (
+        ALL ( GarmentGeo ),
+        "@c",    CALCULATE ( [Completion % @AsOf], REMOVEFILTERS ( DimPO ), TREATAS ( { GarmentGeo[Garment] }, DimPO[Garment] ) ),
+        "@p",    CALCULATE ( [Plan % @AsOf],       REMOVEFILTERS ( DimPO ), TREATAS ( { GarmentGeo[Garment] }, DimPO[Garment] ) ),
+        "@live", CALCULATE ( [Sewn On AsOf Day],  REMOVEFILTERS ( DimPO ), TREATAS ( { GarmentGeo[Garment] }, DimPO[Garment] ) ) > 0,
+        "@mask", CONCATENATEX ( FILTER ( _asset, Assets[Asset] = GarmentGeo[MaskAsset] ), Assets[Text], "", Assets[Chunk], ASC )
+    )
+// garments in the wardrobe: pale hatched ghost above the sewn line, seam, plan line, % pill
+VAR _wardGarments =
+    CONCATENATEX (
+        _geo,
+        VAR x = GarmentGeo[X]  VAR y = GarmentGeo[Y]  VAR w = GarmentGeo[W]  VAR h = GarmentGeo[H]
+        VAR k = GarmentGeo[Sort]
+        VAR ghost = _single && GarmentGeo[Garment] = _selG
+        VAR c  = IF ( ghost, 0, MIN ( [@c], 1 ) )
+        VAR ft = ROUND ( y + h * ( 1 - c ), 0 )
+        VAR py = ROUND ( y + h * ( 1 - MIN ( [@p], 1 ) ), 0 )
+        VAR cx = ROUND ( x + w / 2, 0 )
+        VAR box = "x='" & x & "' y='" & y & "' width='" & w & "' height='" & h & "'"
+        RETURN
+            "<mask id='m" & k & "' maskUnits='userSpaceOnUse' " & box & "><image href='" & [@mask] & "' " & box & "/></mask>"
+            & "<g mask='url(#m" & k & ")'>"
+            & IF ( ft > y,
+                "<rect x='" & x & "' y='" & y & "' width='" & w & "' height='" & ( ft - y ) & "' fill='#f8f2ea' fill-opacity='0.86'/>"
+                & "<rect x='" & x & "' y='" & y & "' width='" & w & "' height='" & ( ft - y ) & "' fill='url(#hatch)'/>" )
+            & IF ( NOT ghost && c > 0.004 && c < 0.996,
+                "<line class='seam" & IF ( [@live], " live" ) & "' x1='" & x & "' x2='" & ( x + w ) & "' y1='" & ft & "' y2='" & ft & "'/>"
+                & IF ( [@live],
+                    "<g transform='translate(" & x & " " & ft & ")'><g><animateTransform attributeName='transform' type='translate' values='"
+                    & ROUND ( w * 0.1, 0 ) & " 0;" & ROUND ( w * 0.9, 0 ) & " 0;" & ROUND ( w * 0.1, 0 ) & " 0' dur='3200ms' repeatCount='indefinite'/>"
+                    & "<circle r='5' fill='#2b231b'/><line y1='-14' y2='0' stroke='#2b231b' stroke-width='2'/></g></g>" ) )
+            & IF ( NOT ghost,
+                "<line x1='" & x & "' x2='" & ( x + w ) & "' y1='" & py & "' y2='" & py & "' stroke='#2b231b' stroke-width='2' stroke-dasharray='9 6' opacity='0.7'/>"
+                // loading: a ghost cover that shrinks upward when the visual (re)renders
+                & "<rect x='" & x & "' y='" & y & "' width='" & w & "' height='0' fill='#f8f2ea' fill-opacity='0.86'>"
+                & "<animate attributeName='height' from='" & h & "' to='0' dur='1100ms' begin='" & ( 100 + k * 90 ) & "ms' fill='freeze'/></rect>" )
+            & "</g>"
+            & IF ( ghost,
+                "<rect x='" & ( x - 8 ) & "' y='" & ( y - 8 ) & "' width='" & ( w + 16 ) & "' height='" & ( h + 16 ) & "' rx='12' fill='none' stroke='#2b231b' stroke-width='3' stroke-dasharray='10 8'/>",
+                "<rect x='" & ( cx - 50 ) & "' y='" & ( y + h - 20 ) & "' width='100' height='46' rx='23' fill='#2b231b'/>"
+                & "<text x='" & cx & "' y='" & ( y + h + 12 ) & "' text-anchor='middle' font-size='31' font-weight='700' fill='#f5d400'>" & FORMAT ( c, "0%" ) & "</text>" ),
+        "", GarmentGeo[Sort], ASC )
+VAR _wardrobe =
+    "<image href='" & _wardUri & "' width='1536' height='1024'/>" & _wardGarments
+// single garment floating out of the wardrobe
+VAR _g      = FILTER ( _geo, GarmentGeo[Garment] = _selG )
+VAR gx = MAXX ( _g, GarmentGeo[X] )  VAR gy = MAXX ( _g, GarmentGeo[Y] )
+VAR gw = MAXX ( _g, GarmentGeo[W] )  VAR gh = MAXX ( _g, GarmentGeo[H] )
+VAR gMask = MAXX ( _g, [@mask] )
+VAR gImg  = CONCATENATEX ( FILTER ( _asset, Assets[Asset] = MAXX ( _g, GarmentGeo[ImgAsset] ) ), Assets[Text], "", Assets[Chunk], ASC )
+VAR fs = MIN ( MIN ( DIVIDE ( 900, gw ), DIVIDE ( 1000, gh ) ), 5 )
+VAR FW = ROUND ( gw * fs, 0 )  VAR FH = ROUND ( gh * fs, 0 )
+VAR FX = ROUND ( 1430 - FW / 2, 0 )  VAR FY = ROUND ( 560 - FH / 2, 0 )
+VAR _anySel = ISFILTERED ( DimPO[StyleBase] )
+VAR _selStyles = FILTERS ( DimPO[StyleBase] )
+VAR _st0 =
+    CALCULATETABLE (
+        ADDCOLUMNS (
+            VALUES ( DimPO[StyleBase] ),
+            "@oq",  [Order Qty (Production POs)],
+            "@cap", [Sewn Capped @AsOf],
+            "@exf", [Latest Ex-Factory],
+            "@live", [Sewn On AsOf Day] > 0 ),
+        REMOVEFILTERS ( DimPO ), TREATAS ( { _selG }, DimPO[Garment] ) )
+VAR _st  = FILTER ( _st0, [@oq] > 0 )
+VAR _tot = SUMX ( _st, [@oq] )
+VAR _bands =
+    ADDCOLUMNS ( _st, "@below",
+        VAR e = [@exf]  VAR n = DimPO[StyleBase]
+        RETURN SUMX ( FILTER ( _st, [@exf] < e || ( [@exf] = e && DimPO[StyleBase] < n ) ), [@oq] ) + 0 )
+VAR _bandSvg =
+    CONCATENATEX (
+        _bands,
+        VAR yBot = ROUND ( gh - gh * [@below] / _tot, 0 )
+        VAR bh  = gh * [@oq] / _tot
+        VAR yTop = ROUND ( yBot - bh, 0 )
+        VAR c   = MIN ( DIVIDE ( [@cap], [@oq] ), 1 )
+        VAR ft  = ROUND ( yBot - bh * c, 0 )
+        VAR n   = DimPO[StyleBase]
+        VAR isSel = _anySel && n IN _selStyles
+        RETURN
+            IF ( ft > yTop,
+                "<rect x='0' y='" & yTop & "' width='" & gw & "' height='" & ( ft - yTop ) & "' fill='#f8f2ea' fill-opacity='0.86'/>"
+                & "<rect x='0' y='" & yTop & "' width='" & gw & "' height='" & ( ft - yTop ) & "' fill='url(#hatch)'/>" )
+            & IF ( isSel,
+                "<rect x='0' y='" & ft & "' width='" & gw & "' height='" & ( yBot - ft ) & "' fill='#f5d400' fill-opacity='0.42'/>"
+                & "<rect x='1' y='" & yTop & "' width='" & ( gw - 2 ) & "' height='" & ( yBot - yTop ) & "' fill='none' stroke='#f5d400' stroke-width='2.5'/>",
+                IF ( _anySel, "<rect x='0' y='" & ft & "' width='" & gw & "' height='" & ( yBot - ft ) & "' fill='#f8f2ea' fill-opacity='0.35'/>" ) )
+            & IF ( yTop > 1, "<line x1='0' x2='" & gw & "' y1='" & yTop & "' y2='" & yTop & "' stroke='#fffaf0' stroke-width='1.2' stroke-dasharray='4 3'/>" )
+            & IF ( c > 0.004 && c < 0.996,
+                "<line class='seam" & IF ( [@live], " live" ) & "' style='stroke-width:1px;stroke-dasharray:3 2' x1='0' x2='" & gw & "' y1='" & ft & "' y2='" & ft & "'/>" ),
+        "", [@below], ASC )
+VAR _labels =
+    CONCATENATEX (
+        _bands,
+        VAR yMid = ROUND ( FY + ( gh - gh * ( [@below] + [@oq] / 2 ) / _tot ) * fs, 0 )
+        VAR n   = DimPO[StyleBase]
+        VAR isSel = _anySel && n IN _selStyles
+        RETURN "<text x='1990' y='" & ( yMid + 10 ) & "' text-anchor='end' font-size='30' font-weight='" & IF ( isSel, "700", "500" ) & "' fill='#2b231b'>"
+            & DimPO[StyleBase] & "  " & FORMAT ( MIN ( DIVIDE ( [@cap], [@oq] ), 1 ), "0%" ) & "</text>",
+        "", [@below], ASC )
+VAR gPlan = MAXX ( _g, [@p] )
+VAR gLive = MAXX ( _g, IF ( [@live], 1, 0 ) ) = 1
+VAR planY = ROUND ( gh * ( 1 - MIN ( gPlan, 1 ) ), 0 )
+VAR _float =
+    "<ellipse cx='1430' cy='1140' rx='" & ROUND ( FW * 0.42, 0 ) & "' ry='16' fill='url(#gsh)'>"
+        & "<animate attributeName='rx' values='" & ROUND ( FW * 0.42, 0 ) & ";" & ROUND ( FW * 0.34, 0 ) & ";" & ROUND ( FW * 0.42, 0 ) & "' dur='3400ms' repeatCount='indefinite'/></ellipse>"
+    & "<g><animateTransform attributeName='transform' type='translate' values='0 0;0 -14;0 0' dur='3400ms' begin='950ms' repeatCount='indefinite'/>"
+    & "<svg x='" & FX & "' y='" & FY & "' width='" & FW & "' height='" & FH & "' viewBox='0 0 " & gw & " " & gh & "' overflow='visible'>"
+        & "<animate attributeName='x' from='" & ROUND ( gx * 0.62, 0 ) & "' to='" & FX & "' dur='950ms' fill='freeze'/>"
+        & "<animate attributeName='y' from='" & ROUND ( 330 + gy * 0.62, 0 ) & "' to='" & FY & "' dur='950ms' fill='freeze'/>"
+        & "<animate attributeName='width' from='" & ROUND ( gw * 0.62, 0 ) & "' to='" & FW & "' dur='950ms' fill='freeze'/>"
+        & "<animate attributeName='height' from='" & ROUND ( gh * 0.62, 0 ) & "' to='" & FH & "' dur='950ms' fill='freeze'/>"
+        & "<mask id='fm' maskUnits='userSpaceOnUse' x='0' y='0' width='" & gw & "' height='" & gh & "'><image href='" & gMask & "' width='" & gw & "' height='" & gh & "'/></mask>"
+        & "<image href='" & gImg & "' width='" & gw & "' height='" & gh & "'/>"
+        & "<g mask='url(#fm)'>" & _bandSvg
+            & "<line x1='0' x2='" & gw & "' y1='" & planY & "' y2='" & planY & "' stroke='#2b231b' stroke-width='1.2' stroke-dasharray='5 4' opacity='0.7'/>"
+            & "<rect x='0' y='0' width='" & gw & "' height='0' fill='#f8f2ea' fill-opacity='0.86'><animate attributeName='height' from='" & gh & "' to='0' dur='1100ms' begin='600ms' fill='freeze'/></rect>"
+        & "</g></svg></g>"
+    & _labels
+    & "<text x='1990' y='1178' text-anchor='end' font-size='26' fill='#8c7e6c'>"
+        & IF ( gLive, "Sewing on ", "No output on " ) & FORMAT ( _d, "d mmm" ) & "</text>"
+VAR _svg =
+    IF ( _single,
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2000 1190' width='650' height='489' preserveAspectRatio='xMidYMid meet'>"
+            & _defs & _css & "<g transform='translate(0 330) scale(0.62)'>" & _wardrobe & "</g>" & _float & "</svg>",
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1536 1024' width='650' height='489' preserveAspectRatio='xMidYMid meet'>"
+            & _defs & _css & _wardrobe & "</svg>" )
+RETURN
+    "<div style='width:690px;height:490px;overflow:hidden'>" & _svg & "</div>"
+
+// same picture as an image URL – for the built-in Image visual (fx) or a table/card image,
+// if HTML Content is not allowed in your tenant. Large strings may be truncated there; test first.
+Floor Picture SVG URI =
+VAR _h = [Floor Picture HTML]
+VAR _s = MID ( _h, SEARCH ( "<svg", _h ), SEARCH ( "</svg></div>", _h ) - SEARCH ( "<svg", _h ) + 6 )
+RETURN "data:image/svg+xml;utf8," & SUBSTITUTE ( _s, "#", "%23" )
+
+
+// =====================================================================
+//  DETAIL CARD (dark card under the title) – HTML Content visual
+// =====================================================================
+Detail Card HTML =
+VAR _d     = [As Of Date]
+VAR _style = IF ( ISFILTERED ( DimPO[StyleBase] ) && HASONEVALUE ( DimPO[StyleBase] ), VALUES ( DimPO[StyleBase] ) )
+VAR _gar   = IF ( ISFILTERED ( DimPO[Garment] ) && HASONEVALUE ( DimPO[Garment] ), VALUES ( DimPO[Garment] ) )
+VAR _name  = IF ( NOT ISBLANK ( _style ), "Style " & _style,
+                IF ( NOT ISBLANK ( _gar ), LOOKUPVALUE ( GarmentGeo[Label], GarmentGeo[Garment], _gar ) & " total", "All garments" ) )
+VAR _tag   = IF ( NOT ISBLANK ( _style ), _style, IF ( NOT ISBLANK ( _gar ), LEFT ( _gar, 2 ), "ALL" ) )
+VAR _c = [Completion % @AsOf]
+VAR _p = [Plan % @AsOf]
+VAR _o = [Order Qty (Production POs)]
+VAR _s = [Sewn Capped @AsOf]
+VAR _pos =
+    ADDCOLUMNS (
+        FILTER ( VALUES ( DimPO[POKey] ), CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ),
+        "@po",  CALCULATE ( SELECTEDVALUE ( DimPO[PO] ) ),
+        "@o",   CALCULATE ( SUM ( DimPO[OrderQty] ) ),
+        "@s",   CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _d ),
+        "@exf", CALCULATE ( MAX ( DimPO[ExFactory] ) ) )
+VAR _open = FILTER ( _pos, [@s] < 0.98 * [@o] )
+VAR _nPOs = COUNTROWS ( _pos )
+VAR _nOpen = COUNTROWS ( _open ) + 0
+VAR _top = TOPN ( 10, _open, [@exf], ASC, [@po], ASC )
+VAR _rows =
+    CONCATENATEX ( _top,
+        VAR rag = IF ( [@exf] < _d, "#c4533f", IF ( [@exf] - _d <= 7, "#e0a030", "#5f8a4c" ) )
+        RETURN "<tr><td style='padding:5px 0;border-top:1px solid #3f342a'><span style='display:inline-block;width:8px;height:8px;border-radius:50%;background:" & rag & ";margin-right:6px'></span>" & [@po]
+            & "</td><td style='text-align:right;border-top:1px solid #3f342a'>" & FORMAT ( [@o] - MIN ( [@s], [@o] ), "#,##0" ) & " bal</td>"
+            & "<td style='text-align:right;border-top:1px solid #3f342a'>" & FORMAT ( [@exf], "d mmm" ) & "</td></tr>",
+        "", [@exf], ASC, [@po], ASC )
+VAR _dv = ( _c - _p ) * 100
+VAR _cell = "<div><div style='font-size:11px;color:#c2b4a0'>"
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;background:#2b231b;color:#f4ece0;border-radius:16px;padding:14px 16px;height:100%;box-sizing:border-box'>"
+& "<div style='display:flex;gap:10px;align-items:center'><span style='background:#f5d400;color:#2b231b;border-radius:8px;padding:3px 8px;font-weight:700;font-size:13px'>" & _tag & "</span>"
+& "<div><b>" & _name & "</b><div style='font-size:12px;color:#c2b4a0'>" & _nPOs & " POs · ex-factory up to " & FORMAT ( [Latest Ex-Factory], "d mmm" ) & "</div></div></div>"
+& "<div style='font-size:40px;font-weight:700;line-height:1;margin:12px 0 4px'>" & FORMAT ( _c, "0.0%" ) & "</div>"
+& "<div style='font-size:13px'><span style='color:" & IF ( _dv >= 0, "#8fd19e", "#ff9c8a" ) & "'>" & FORMAT ( _dv, "+0.0;-0.0;0.0" ) & " pts vs plan</span> · plan " & FORMAT ( _p, "0.0%" ) & "</div>"
+& "<div style='display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #463a2e;font-size:14px'>"
+& _cell & "Order</div><b>" & FORMAT ( _o, "#,##0" ) & "</b></div>"
+& _cell & "Sewn</div><b>" & FORMAT ( _s, "#,##0" ) & "</b></div>"
+& _cell & "Balance</div><b>" & FORMAT ( _o - _s, "#,##0" ) & "</b></div>"
+& _cell & "Open POs</div><b>" & _nOpen & "</b></div></div>"
+& IF ( _nOpen > 0,
+    "<table style='width:100%;border-collapse:collapse;font-size:13px;margin-top:10px'>" & _rows & "</table>",
+    "<div style='font-size:13px;margin-top:10px;color:#c2b4a0'>All POs sewn as of this date.</div>" )
+& "</div>"
+
+
+// ---------- Titles ---------------------------------------------------
+Picture Title =
+VAR _g = IF ( ISFILTERED ( DimPO[Garment] ) && HASONEVALUE ( DimPO[Garment] ), VALUES ( DimPO[Garment] ) )
+RETURN IF ( ISBLANK ( _g ), "All garments", LOOKUPVALUE ( GarmentGeo[Label], GarmentGeo[Garment], _g ) )
+
+Picture Subtitle =
+VAR _n = CALCULATE ( DISTINCTCOUNT ( DimPO[StyleBase] ), FILTER ( DimPO, CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ) )
+VAR _p = CALCULATE ( COUNTROWS ( DimPO ), FILTER ( DimPO, CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 ) )
+RETURN _n & " styles · " & _p & " POs · each band in the garment is one style, sized by order qty"
+
+// Cumulative completion vs plan (S-curve) – HTML Content visual, replaces the daily combo chart
+Progress Curve HTML =
+VAR _asof = [As Of Date]
+VAR _O    = [Order Qty (Production POs)]
+VAR _pos  = FILTER ( VALUES ( DimPO[POKey] ), CALCULATE ( COUNTROWS ( FactSewing ), REMOVEFILTERS ( DimDate ) ) > 0 )
+VAR _t0   = CALCULATE ( MIN ( FactSewing[Date] ), REMOVEFILTERS ( DimDate ) )
+VAR _t1   = MAX ( CALCULATE ( MAX ( FactPlan[Date] ), REMOVEFILTERS ( DimDate ), _pos ), _asof )
+VAR _span = MAX ( 1, INT ( _t1 - _t0 ) )
+VAR _n    = ROUNDUP ( _span / 7, 0 )
+// weekly points from first sewing day to end of plan, plus the as-of day itself
+VAR _dates =
+    DISTINCT (
+        UNION (
+            SELECTCOLUMNS ( GENERATESERIES ( 0, _n ), "@d", MIN ( _t0 + 7 * [Value], _t1 ) ),
+            ROW ( "@d", _asof ) ) )
+// same logic as Sewn Capped @AsOf / Plan Capped @AsOf: capped per PO at order qty
+VAR _vals =
+    ADDCOLUMNS (
+        _dates,
+        "@s",
+            VAR _dd = [@d]
+            RETURN IF ( _dd <= _asof,
+                SUMX ( _pos,
+                    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+                    VAR _s = CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] <= _dd )
+                    RETURN MIN ( _s, _o ) ) ),
+        "@p",
+            VAR _dd = [@d]
+            RETURN
+                SUMX ( _pos,
+                    VAR _o = CALCULATE ( SUM ( DimPO[OrderQty] ) )
+                    VAR _p = CALCULATE ( SUM ( FactPlan[PlanQty] ), REMOVEFILTERS ( DimDate ), FactPlan[Date] <= _dd )
+                    RETURN MIN ( _p, _o ) ) )
+// chart geometry (integer px)
+VAR cW  = 1072
+VAR cH  = 230
+VAR cL  = 46
+VAR cR  = 64
+VAR cT  = 44
+VAR cB  = 24
+VAR cPW = cW - cL - cR
+VAR cPH = cH - cT - cB
+VAR yBase = cT + cPH
+VAR _pts =
+    ADDCOLUMNS (
+        _vals,
+        "@x",  cL + ROUND ( INT ( [@d] - _t0 ) / _span * cPW, 0 ),
+        "@ys", cT + ROUND ( ( 1 - MIN ( 1, DIVIDE ( [@s], _O ) ) ) * cPH, 0 ),
+        "@yp", cT + ROUND ( ( 1 - MIN ( 1, DIVIDE ( [@p], _O ) ) ) * cPH, 0 ),
+        "@ps", DIVIDE ( [@s], _O ),
+        "@pp", DIVIDE ( [@p], _O ) )
+VAR _sewPts  = FILTER ( _pts, [@d] <= _asof )
+VAR _xa  = MAXX ( FILTER ( _pts, [@d] = _asof ), [@x] )
+VAR _ysa = MAXX ( FILTER ( _pts, [@d] = _asof ), [@ys] )
+VAR _ypa = MAXX ( FILTER ( _pts, [@d] = _asof ), [@yp] )
+VAR _c   = MAXX ( FILTER ( _pts, [@d] = _asof ), [@ps] )
+VAR _pl  = MAXX ( FILTER ( _pts, [@d] = _asof ), [@pp] )
+VAR _gap = ( _c - _pl ) * 100
+VAR _gc  = IF ( _gap < 0, "#C0392B", "#2E8B57" )
+VAR _x0  = MINX ( _pts, [@x] )
+VAR _sewLine  = "M" & CONCATENATEX ( _sewPts, [@x] & " " & [@ys], " L", [@d], ASC )
+VAR _planLine = "M" & CONCATENATEX ( _pts, [@x] & " " & [@yp], " L", [@d], ASC )
+VAR _area     = "M" & _x0 & " " & yBase & " L" & CONCATENATEX ( _sewPts, [@x] & " " & [@ys], " L", [@d], ASC ) & " L" & _xa & " " & yBase & " Z"
+VAR _gapPoly  = "M" & CONCATENATEX ( _sewPts, [@x] & " " & [@ys], " L", [@d], ASC ) & " L" & CONCATENATEX ( _sewPts, [@x] & " " & [@yp], " L", [@d], DESC ) & " Z"
+// y grid 0-100 %
+VAR _grid =
+    CONCATENATEX (
+        GENERATESERIES ( 0, 100, 25 ),
+        VAR _y = cT + ROUND ( ( 1 - [Value] / 100 ) * cPH, 0 )
+        RETURN "<line x1='" & cL & "' y1='" & _y & "' x2='" & ( cL + cPW ) & "' y2='" & _y & "' stroke='#EADFD2' stroke-width='1'/>"
+            & "<text x='" & ( cL - 8 ) & "' y='" & ( _y + 4 ) & "' text-anchor='end' class='ax'>" & [Value] & "%</text>",
+        "" )
+// month ticks
+VAR _months = FILTER ( ALL ( DimDate[Date] ), DAY ( DimDate[Date] ) = 1 && DimDate[Date] > _t0 && DimDate[Date] <= _t1 )
+VAR _mt =
+    CONCATENATEX (
+        _months,
+        VAR _x = cL + ROUND ( INT ( DimDate[Date] - _t0 ) / _span * cPW, 0 )
+        RETURN "<line x1='" & _x & "' y1='" & cT & "' x2='" & _x & "' y2='" & ( yBase + 4 ) & "' stroke='#F1E8DE' stroke-width='1'/>"
+            & "<text x='" & ( _x + 4 ) & "' y='" & ( yBase + 17 ) & "' class='ax'>" & FORMAT ( DimDate[Date], "MMM" ) & "</text>",
+        "", DimDate[Date], ASC )
+// hover tips on each weekly point
+VAR _tips =
+    CONCATENATEX (
+        _sewPts,
+        "<circle cx='" & [@x] & "' cy='" & [@ys] & "' r='7' fill='#000' fill-opacity='0'><title>"
+            & FORMAT ( [@d], "dd MMM yyyy" ) & "  |  Sewn " & FORMAT ( [@ps], "0.0%" ) & "  |  Plan " & FORMAT ( [@pp], "0.0%" )
+            & "  |  " & FORMAT ( ( [@ps] - [@pp] ) * 100, "+0.0;-0.0;0.0" ) & " pts</title></circle>",
+        "", [@d], ASC )
+// as-of marker and value tags
+VAR _flip = _xa > cL + cPW * 0.82
+VAR _sTagX = IF ( _flip, _xa - 66, _xa + 10 )
+VAR _pTagX = IF ( _flip, _xa - 66, _xa + 10 )
+VAR _sTagY = IF ( _ysa >= _ypa, _ysa + 2, _ysa - 22 )
+VAR _pTagY = IF ( _ysa >= _ypa, _ypa - 22, _ypa + 2 )
+VAR _asofSvg =
+    "<line x1='" & _xa & "' y1='" & cT & "' x2='" & _xa & "' y2='" & yBase & "' stroke='#8C7E6C' stroke-width='1' stroke-dasharray='2 3'/>"
+        & "<line x1='" & _xa & "' y1='" & _ysa & "' x2='" & _xa & "' y2='" & _ypa & "' stroke='" & _gc & "' stroke-width='3'/>"
+        & "<circle cx='" & _xa & "' cy='" & _ypa & "' r='4' fill='#FFFAF4' stroke='#5A5048' stroke-width='2'/>"
+        & "<circle cx='" & _xa & "' cy='" & _ysa & "' r='5' fill='#F5D400' stroke='#3B2F25' stroke-width='1.5'/>"
+        & "<rect x='" & _sTagX & "' y='" & _sTagY & "' width='56' height='20' rx='10' fill='#2B2118'/>"
+        & "<text x='" & ( _sTagX + 28 ) & "' y='" & ( _sTagY + 14 ) & "' text-anchor='middle' class='tg' fill='#F5D400'>" & FORMAT ( _c, "0.0%" ) & "</text>"
+        & "<rect x='" & _pTagX & "' y='" & _pTagY & "' width='56' height='20' rx='10' fill='#FFFAF4' stroke='#5A5048' stroke-width='1'/>"
+        & "<text x='" & ( _pTagX + 28 ) & "' y='" & ( _pTagY + 14 ) & "' text-anchor='middle' class='tg' fill='#5A5048'>" & FORMAT ( _pl, "0.0%" ) & "</text>"
+        & "<text x='" & _xa & "' y='" & ( cT - 6 ) & "' text-anchor='middle' class='ax'>" & FORMAT ( _asof, "dd MMM" ) & "</text>"
+// header: title, legend, gap pill
+VAR _head =
+    "<text x='4' y='16' class='tt'>Completion vs plan (cumulative)</text>"
+        & "<text x='4' y='32' class='st'>% of order qty, capped per PO · weekly points · hover for values</text>"
+        & "<rect x='" & ( cW - 410 ) & "' y='8' width='22' height='10' rx='2' fill='#C8925A' fill-opacity='0.6' stroke='#9A6A3A'/>"
+        & "<text x='" & ( cW - 382 ) & "' y='17' class='lg'>Sewn</text>"
+        & "<line x1='" & ( cW - 334 ) & "' y1='13' x2='" & ( cW - 310 ) & "' y2='13' stroke='#5A5048' stroke-width='2' stroke-dasharray='5 4'/>"
+        & "<text x='" & ( cW - 304 ) & "' y='17' class='lg'>Plan</text>"
+        & "<rect x='" & ( cW - 250 ) & "' y='2' width='246' height='22' rx='11' fill='" & _gc & "' fill-opacity='0.12' stroke='" & _gc & "'/>"
+        & "<text x='" & ( cW - 127 ) & "' y='17' text-anchor='middle' class='lg' fill='" & _gc & "'>"
+        & IF ( _gap < 0, "Behind plan ", "Ahead of plan " ) & FORMAT ( _gap, "+0.0;-0.0;0.0" ) & " pts on " & FORMAT ( _asof, "dd MMM" ) & "</text>"
+VAR _css =
+    "<style>text{font-family:'Segoe UI',sans-serif}.tt{font-size:13px;font-weight:600;fill:#3B2F25}.st{font-size:10px;fill:#8C7E6C}"
+        & ".ax{font-size:10px;fill:#8C7E6C}.lg{font-size:11px;fill:#5A5048;font-weight:600}.tg{font-size:11px;font-weight:700}</style>"
+VAR _defs =
+    "<defs><linearGradient id='sa' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#C8925A' stop-opacity='0.55'/>"
+        & "<stop offset='1' stop-color='#C8925A' stop-opacity='0.06'/></linearGradient></defs>"
+VAR _svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='" & cW & "' height='" & cH & "' viewBox='0 0 " & cW & " " & cH & "'>"
+        & _css & _defs & _head & _grid & _mt
+        & "<path d='" & _area & "' fill='url(#sa)' opacity='0'><animate attributeName='opacity' from='0' to='1' begin='0.3s' dur='0.9s' fill='freeze'/></path>"
+        & "<path d='" & _gapPoly & "' fill='" & _gc & "' fill-opacity='0.10' stroke='none'/>"
+        & "<path d='" & _planLine & "' fill='none' stroke='#5A5048' stroke-width='2' stroke-dasharray='6 5' stroke-linejoin='round'/>"
+        & "<path d='" & _sewLine & "' fill='none' stroke='#9A6A3A' stroke-width='3' stroke-linejoin='round' stroke-linecap='round' pathLength='1' stroke-dasharray='1' stroke-dashoffset='1'>"
+        & "<animate attributeName='stroke-dashoffset' from='1' to='0' dur='1.2s' fill='freeze'/></path>"
+        & _asofSvg & _tips & "</svg>"
+RETURN
+    IF ( ISBLANK ( _t0 ) || _O = 0,
+        "<div style='font:12px Segoe UI;color:#8C7E6C;padding:20px'>No sewing for this selection</div>",
+        "<div style='width:" & cW & "px;height:" & cH & "px;overflow:hidden'>" & _svg & "</div>" )
+
+// Line load tile grid + rounded KPI tiles (HTML Content visuals)
+Line Load HTML =
+VAR _d = [As Of Date]
+VAR _lines =
+    ADDCOLUMNS (
+        ALL ( DimLine ),
+        "@q",   CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] = _d ),
+        "@avg", CALCULATE (
+                    AVERAGEX ( VALUES ( FactSewing[Date] ), CALCULATE ( SUM ( FactSewing[Qty] ) ) ),
+                    REMOVEFILTERS ( DimDate ), FactSewing[Date] < _d, FactSewing[Date] >= _d - 14 ),
+        "@qa",  CALCULATE ( SUM ( FactSewing[Qty] ), REMOVEFILTERS ( DimDate ), REMOVEFILTERS ( DimPO ), FactSewing[Date] = _d ),
+        "@po",  CALCULATE ( DISTINCTCOUNT ( FactSewing[POKey] ), REMOVEFILTERS ( DimDate ), FactSewing[Date] = _d ),
+        "@g",   CALCULATE (
+                    MAXX ( TOPN ( 1, VALUES ( DimPO[Garment] ), CALCULATE ( SUM ( FactSewing[Qty] ) ), DESC ), DimPO[Garment] ),
+                    REMOVEFILTERS ( DimDate ), FactSewing[Date] = _d ) )
+VAR _tab =
+    ADDCOLUMNS (
+        _lines,
+        "@r", DIVIDE ( [@q], [@avg] ),
+        "@st", SWITCH ( TRUE (),
+                    COALESCE ( [@q], 0 ) <= 0 && COALESCE ( [@qa], 0 ) > 0, "other",
+                    COALESCE ( [@q], 0 ) <= 0, "idle",
+                    ISBLANK ( [@avg] ), "new",
+                    DIVIDE ( [@q], [@avg] ) >= 0.9, "ok",
+                    DIVIDE ( [@q], [@avg] ) >= 0.6, "watch",
+                    "low" ) )
+VAR _run  = COUNTROWS ( FILTER ( _tab, NOT [@st] IN { "idle", "other" } ) )
+VAR _tot  = SUMX ( _tab, [@q] )
+VAR _low  = COUNTROWS ( FILTER ( _tab, [@st] = "low" ) )
+VAR _chg  = COUNTROWS ( FILTER ( _tab, [@po] > 1 ) )
+VAR _all  = COUNTROWS ( _tab )
+VAR _fmtK = IF ( _tot >= 1000, FORMAT ( _tot / 1000, "0.0" ) & "k", FORMAT ( _tot, "0" ) )
+VAR _avgL = DIVIDE ( _tot, _run )
+VAR _tiles =
+    CONCATENATEX (
+        _tab,
+        VAR _x  = 4 + ( DimLine[GridCol] - 1 ) * 66
+        VAR _y  = 44 + ( DimLine[GridRow] - 1 ) * 54
+        VAR _st = [@st]
+        VAR _fill = SWITCH ( _st, "ok", "#E2EDD8", "watch", "#FBEBC8", "low", "#F5D5CD", "new", "#EFE5D8", "other", "#F7F3EE", "#F3EDE6" )
+        VAR _strk = SWITCH ( _st, "ok", "#A9C79A", "watch", "#E3C377", "low", "#D9958A", "new", "#CDB79C", "other", "#E6DCD0", "#DCCFC0" )
+        VAR _q  = [@q]
+        VAR _qt = IF ( _q >= 1000, FORMAT ( _q / 1000, "0.0" ) & "k", FORMAT ( _q, "0" ) )
+        VAR _g  = [@g]
+        VAR _ga = SWITCH ( UPPER ( _g ),
+                    "TRUNK", "Trunk", "PANTY", "Panty", "VEST", "Vest", "BRIEF", "Brief",
+                    "THERMAL TOP", "T.top", "THERMAL BOTTOM", "T.btm", "PAYJAMA", "Pyjma", "SHORTS", "Short",
+                    LEFT ( _g, 5 ) )
+        VAR _tip =
+            DimLine[LineName] & " · " & FORMAT ( _d, "dd MMM" ) & IF ( _st IN { "idle", "other" }, IF ( _st = "other", " · sewing another garment (" & FORMAT ( [@qa], "#,##0" ) & " pcs)", " · idle" ),
+                " · " & FORMAT ( _q, "#,##0" ) & " pcs"
+                & IF ( ISBLANK ( [@avg] ), " · no history in last 14 days",
+                    " · " & FORMAT ( [@r], "0%" ) & " of its 14-day avg (" & FORMAT ( [@avg], "#,##0" ) & ")" )
+                & " · " & _g & IF ( [@po] > 1, " · " & [@po] & " POs (changeover)", "" ) )
+        RETURN
+            "<g opacity='0'><animate attributeName='opacity' from='0' to='1' begin='" & ( DimLine[Line] * 25 ) & "ms' dur='0.35s' fill='freeze'/>"
+            & "<title>" & _tip & "</title>"
+            & "<rect x='" & _x & "' y='" & _y & "' width='62' height='50' rx='9' fill='" & _fill & "' stroke='" & _strk & "'"
+                & IF ( _st = "idle", " stroke-dasharray='3 3'", "" ) & "/>"
+            & "<text x='" & ( _x + 7 ) & "' y='" & ( _y + 13 ) & "' class='ln'>" & DimLine[LineName] & "</text>"
+            & IF ( _st IN { "idle", "other" },
+                "<text x='" & ( _x + 31 ) & "' y='" & ( _y + 32 ) & "' text-anchor='middle' class='id'>" & IF ( _st = "other", "other", "idle" ) & "</text>",
+                "<text x='" & ( _x + 31 ) & "' y='" & ( _y + 33 ) & "' text-anchor='middle' class='qv'>" & _qt & "</text>"
+                & "<text x='" & ( _x + 7 ) & "' y='" & ( _y + 45 ) & "' class='gm'>" & _ga & "</text>"
+                & IF ( NOT ISBLANK ( [@r] ),
+                    "<text x='" & ( _x + 56 ) & "' y='" & ( _y + 45 ) & "' text-anchor='end' class='pc'>" & FORMAT ( [@r], "0%" ) & "</text>", "" )
+                & IF ( [@po] > 1, "<circle cx='" & ( _x + 54 ) & "' cy='" & ( _y + 9 ) & "' r='3.5' fill='#9A6A3A'/>", "" ) )
+            & "</g>",
+        "", DimLine[Line], ASC )
+VAR _legend =
+    "<rect x='4' y='264' width='10' height='10' rx='3' fill='#E2EDD8' stroke='#A9C79A'/><text x='18' y='273' class='lg'>≥90% of usual</text>"
+    & "<rect x='96' y='264' width='10' height='10' rx='3' fill='#FBEBC8' stroke='#E3C377'/><text x='110' y='273' class='lg'>60–90%</text>"
+    & "<rect x='160' y='264' width='10' height='10' rx='3' fill='#F5D5CD' stroke='#D9958A'/><text x='174' y='273' class='lg'>&lt;60%</text>"
+    & "<rect x='212' y='264' width='10' height='10' rx='3' fill='#F3EDE6' stroke='#DCCFC0' stroke-dasharray='2 2'/><text x='226' y='273' class='lg'>idle</text>"
+    & "<rect x='256' y='264' width='10' height='10' rx='3' fill='#F7F3EE' stroke='#E6DCD0'/><text x='270' y='273' class='lg'>other garment</text>"
+    & "<circle cx='346' cy='269' r='3.5' fill='#9A6A3A'/><text x='354' y='273' class='lg'>changeover (2+ POs)</text>"
+VAR _head =
+    "<text x='4' y='16' class='tt'>Line load · " & FORMAT ( _d, "dd MMM yyyy" ) & "</text>"
+    & "<text x='4' y='32' class='st'>tile colour = output vs the line's own 14-day average · hover a tile for detail</text>"
+    & "<text x='464' y='16' text-anchor='end' class='sm'>" & _run & "/" & _all & " running · " & _fmtK & " pcs · "
+        & FORMAT ( _avgL, "#,##0" ) & "/line</text>"
+    & "<text x='464' y='32' text-anchor='end' class='sm2'>" & COALESCE ( _low, 0 ) & " low · " & COALESCE ( _chg, 0 ) & " changeover</text>"
+VAR _css =
+    "<style>text{font-family:'Segoe UI',sans-serif}.tt{font-size:13px;font-weight:600;fill:#3B2F25}.st{font-size:9.5px;fill:#8C7E6C}"
+    & ".sm{font-size:11px;font-weight:600;fill:#3B2F25}.sm2{font-size:10px;fill:#B0563F;font-weight:600}"
+    & ".ln{font-size:10px;font-weight:600;fill:#8C7E6C}.qv{font-size:16px;font-weight:700;fill:#2B231B}.id{font-size:11px;fill:#B0A392;font-style:italic}"
+    & ".gm{font-size:9px;fill:#6E6052}.pc{font-size:9px;font-weight:600;fill:#6E6052}.lg{font-size:9.5px;fill:#6E6052}</style>"
+RETURN
+    "<div style='width:468px;height:280px;overflow:hidden'><svg xmlns='http://www.w3.org/2000/svg' width='468' height='280' viewBox='0 0 468 280'>"
+    & _css & _head & _tiles & _legend & "</svg></div>"
+
+KPI Completion HTML =
+VAR _c = [Completion % @AsOf]
+VAR _p = [Plan % @AsOf]
+VAR _cw = ROUND ( MIN ( 1, MAX ( 0, _c ) ) * 100, 1 )
+VAR _pw = ROUND ( MIN ( 1, MAX ( 0, _p ) ) * 100, 1 )
+RETURN
+    "<div style='width:219px;height:122px;box-sizing:border-box;background:#FFFAF4;border-radius:16px;padding:10px 14px;font-family:Segoe UI,sans-serif;position:relative;overflow:hidden'>"
+    & "<div style='font-size:11px;font-weight:600;color:#8C7E6C'>Completion</div>"
+    & "<div style='font-size:28px;font-weight:600;color:#2B231B;line-height:34px'>" & FORMAT ( _c, "0.0%" ) & "</div>"
+    & "<div style='position:relative;height:12px;margin-top:2px'>"
+        & "<div style='position:absolute;left:0;right:0;top:3px;height:6px;border-radius:3px;background:#EFE4D8'></div>"
+        & "<div style='position:absolute;left:0;top:3px;height:6px;border-radius:3px;background:#C8925A;width:" & SUBSTITUTE ( FORMAT ( _cw, "0.0" ), ",", "." ) & "%'></div>"
+        & "<div title='Plan " & FORMAT ( _p, "0.0%" ) & "' style='position:absolute;top:0;height:12px;width:2px;background:#5A5048;left:" & SUBSTITUTE ( FORMAT ( _pw, "0.0" ), ",", "." ) & "%'></div></div>"
+    & "<div style='position:absolute;left:14px;right:14px;bottom:9px;font-size:10px;color:#8C7E6C;line-height:13px'>"
+        & FORMAT ( [Sewn Capped @AsOf], "#,##0" ) & " / " & FORMAT ( [Order Qty (Production POs)], "#,##0" ) & " pcs<br>"
+        & "plan " & FORMAT ( _p, "0.0%" ) & " · ex-fac " & FORMAT ( [Latest Ex-Factory], "d mmm" ) & "</div></div>"
+
+KPI vs Plan HTML =
+VAR _pts = [vs Plan pts @AsOf]
+VAR _pcs = [vs Plan Pcs @AsOf]
+VAR _col = IF ( _pts < 0, "#C0392B", "#2E8B57" )
+RETURN
+    "<div style='width:219px;height:122px;box-sizing:border-box;background:#FFFAF4;border-radius:16px;padding:10px 14px;font-family:Segoe UI,sans-serif;position:relative;overflow:hidden'>"
+    & "<div style='font-size:11px;font-weight:600;color:#8C7E6C'>Sewn vs plan</div>"
+    & "<div style='position:absolute;right:12px;top:9px;font-size:9px;font-weight:700;letter-spacing:.5px;color:" & _col
+        & ";border:1px solid " & _col & ";border-radius:9px;padding:1px 7px'>" & IF ( _pts < 0, "BEHIND", "AHEAD" ) & "</div>"
+    & "<div style='font-size:28px;font-weight:600;color:" & _col & ";line-height:34px'>" & FORMAT ( _pts, "+0.0;-0.0;0.0" ) & " pts</div>"
+    & "<div style='position:absolute;left:14px;right:14px;bottom:9px;font-size:10px;color:#8C7E6C;line-height:13px'>"
+        & FORMAT ( _pcs, "+#,##0;-#,##0;0" ) & " pcs vs plan<br>"
+        & "sewn " & FORMAT ( [Completion % @AsOf], "0.0%" ) & " · plan " & FORMAT ( [Plan % @AsOf], "0.0%" ) & "</div></div>"
+
+KPI Sewn HTML =
+VAR _d = [As Of Date]
+RETURN
+    "<div style='width:219px;height:122px;box-sizing:border-box;background:#FFFAF4;border-radius:16px;padding:10px 14px;font-family:Segoe UI,sans-serif;position:relative;overflow:hidden'>"
+    & "<div style='font-size:11px;font-weight:600;color:#8C7E6C'>Sewn to date</div>"
+    & "<div style='font-size:28px;font-weight:600;color:#2B231B;line-height:34px'>" & FORMAT ( [Sewn @AsOf], "#,##0" ) & "</div>"
+    & "<div style='position:absolute;left:14px;right:14px;bottom:9px;font-size:10px;color:#8C7E6C;line-height:13px'>"
+        & "avg " & FORMAT ( [Avg Daily @AsOf], "#,##0" ) & " pcs / production day<br>"
+        & "on " & FORMAT ( _d, "d mmm" ) & ": " & FORMAT ( [Sewn On AsOf Day], "#,##0" ) & " pcs</div></div>"
+
+KPI Late HTML =
+VAR _l = [Late Sewing % @AsOf]
+VAR _col = SWITCH ( TRUE (), _l > 0.15, "#C0392B", _l > 0.05, "#B9770E", "#2E8B57" )
+RETURN
+    "<div style='width:219px;height:122px;box-sizing:border-box;background:#FFFAF4;border-radius:16px;padding:10px 14px;font-family:Segoe UI,sans-serif;position:relative;overflow:hidden'>"
+    & "<div style='font-size:11px;font-weight:600;color:#8C7E6C'>Sewn after ex-factory</div>"
+    & "<div style='font-size:28px;font-weight:600;color:" & _col & ";line-height:34px'>" & FORMAT ( _l, "0.0%" ) & "</div>"
+    & "<div style='position:absolute;left:14px;right:14px;bottom:9px;font-size:10px;color:#8C7E6C;line-height:13px'>"
+        & FORMAT ( [Late Sewn @AsOf], "#,##0" ) & " pcs sewn late<br>"
+        & "ex-factory = delivery − 15 days</div></div>"
+
+// Combined garment & style register (matrix)
+Register Thumb =
+IF ( ISINSCOPE ( DimPO[StyleBase] ), BLANK (), [Thumb URI] )
+
+Register Gap =
+[vs Plan pts @AsOf]
+
+Register Gap Colour =
+IF ( [vs Plan pts @AsOf] < 0, "#C0392B", "#2E8B57" )
+
+Register Balance k =
+DIVIDE ( [Balance @AsOf], 1000 )
