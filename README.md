@@ -10,6 +10,15 @@
   <img alt="Data" src="https://img.shields.io/badge/Data-masked-DCE6F2?labelColor=17283B">
 </p>
 
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#how-its-built">How it's built</a> ·
+  <a href="#data--privacy">Data & privacy</a> ·
+  <a href="#open-it-yourself">Open it</a> ·
+  <a href="#repository-layout">Layout</a> ·
+  <a href="#assumptions--limits">Assumptions</a>
+</p>
+
 # Sewing Floor Dashboard
 
 A one-page Power BI dashboard for a garment unit's sewing floor. It answers four questions a production meeting asks every morning:
