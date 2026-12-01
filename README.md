@@ -104,6 +104,8 @@ source/                      M, DAX, theme and PO-map script for reading/reuse
 - [Commercial Intelligence Dashboard](https://github.com/tanmaymandal0207-cmyk/Commercial-Intelligence-Dashboard): Power BI revenue, pricing and lifecycle analysis with 30 DAX measures
 - [Inventory Reconciliation](https://github.com/tanmaymandal0207-cmyk/inventory-reconciliation): challan vs stock reconciliation with an audit register
 
+<p align="right"><a href="#top">↑ Back to top</a></p>
+
 ## Author
 
 **Tanmay Mandal**: business analysis, operations & ERP data. [GitHub](https://github.com/tanmaymandal0207-cmyk) · [LinkedIn](https://www.linkedin.com/in/tanmay-mandal-286623247)
