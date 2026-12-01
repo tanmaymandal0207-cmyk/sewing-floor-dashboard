@@ -98,6 +98,12 @@ source/                      M, DAX, theme and PO-map script for reading/reuse
 - **Late sewing %** is the share of sewn pieces sewn after the PO's ex-factory date.
 - Designed for Power BI Desktop. Publishing to the Service needs a work account.
 
+## Related projects
+
+- [Garment PPC System](https://github.com/tanmaymandal0207-cmyk/garment-ppc-system): PO scheduling with OTIF and line-level machine capacity planning for a garment unit
+- [Commercial Intelligence Dashboard](https://github.com/tanmaymandal0207-cmyk/Commercial-Intelligence-Dashboard): Power BI revenue, pricing and lifecycle analysis with 30 DAX measures
+- [Inventory Reconciliation](https://github.com/tanmaymandal0207-cmyk/inventory-reconciliation): challan vs stock reconciliation with an audit register
+
 ## Author
 
 **Tanmay Mandal**: business analysis, operations & ERP data.
