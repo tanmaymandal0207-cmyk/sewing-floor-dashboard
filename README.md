@@ -2,6 +2,14 @@
   <img src="docs/banner.svg" alt="Sewing Floor Dashboard" width="100%">
 </p>
 
+<p align="center">
+  <img alt="Power BI" src="https://img.shields.io/badge/Power%20BI-PBIP%20%C2%B7%20TMDL-F2C811?logo=powerbi&logoColor=black">
+  <img alt="Power Query" src="https://img.shields.io/badge/Power%20Query-M-3B5573">
+  <img alt="DAX" src="https://img.shields.io/badge/DAX-HTML%20%2F%20SVG%20visuals-3B5573">
+  <img alt="Layouts" src="https://img.shields.io/badge/Layouts-desktop%20%2B%20phone-DCE6F2?labelColor=17283B">
+  <img alt="Data" src="https://img.shields.io/badge/Data-masked-DCE6F2?labelColor=17283B">
+</p>
+
 # Sewing Floor Dashboard
 
 A one-page Power BI dashboard for a garment unit's sewing floor. It answers four questions a production meeting asks every morning:
