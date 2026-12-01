@@ -64,6 +64,8 @@ Built from a daily sewing report (≈6,700 transaction rows, 1,500+ POs, 8 garme
 
 **Report**: PBIR JSON in `Sewing Floor.Report`, theme in `source/03_Theme_SewingWardrobe.json`.
 
+**Docs**: [data model](docs/data-model.md) · [data-quality checks](docs/data-quality-checks.md) · [glossary](docs/glossary.md)
+
 ## Data & privacy
 
 - `data/SEWING_REPORT.xlsx` is a **masked copy** of the source workbook. Every PO number, PR number and PO reference inside remarks has been replaced with a consistent fake number (470…). Brands, styles, quantities and dates are unchanged, so all totals match the original.
@@ -87,7 +89,7 @@ Sewing Floor.Report/         report pages & visuals (PBIR)
 Sewing.SemanticModel/        tables, measures, relationships (TMDL)
 assets/                      garment images used by the visuals
 data/                        masked workbook, colour map, identity PO map
-docs/                        banner and screenshots
+docs/                        data model, data-quality checks, glossary, banner, screenshots
 source/                      M, DAX, theme and PO-map script for reading/reuse
 ```
 
