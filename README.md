@@ -106,6 +106,6 @@ source/                      M, DAX, theme and PO-map script for reading/reuse
 
 ## Author
 
-**Tanmay Mandal**: business analysis, operations & ERP data.
+**Tanmay Mandal**: business analysis, operations & ERP data. [GitHub](https://github.com/tanmaymandal0207-cmyk) · [LinkedIn](https://www.linkedin.com/in/tanmay-mandal-286623247)
 
 © 2026 Tanmay Mandal. All rights reserved. The repository is public for viewing. No license is granted for reuse.
