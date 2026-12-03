@@ -1,0 +1,7 @@
+# Language statistics: the Power Query script (.m) is M, not Wolfram Language
+*.m      linguist-language=PowerQuery
+
+# Binary assets (no text diffs)
+*.xlsx   binary
+*.png    binary
+*.webp   binary
