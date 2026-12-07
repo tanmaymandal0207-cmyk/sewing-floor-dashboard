@@ -70,7 +70,7 @@ Built from a daily sewing report (≈6,700 transaction rows, 1,500+ POs, 8 garme
 
 - `data/SEWING_REPORT.xlsx` is a **masked copy** of the source workbook. Every PO number, PR number and PO reference inside remarks has been replaced with a consistent fake number (470…). Brands, styles, quantities and dates are unchanged, so all totals match the original.
 - `data/PO_Map.csv` in this repo is an identity map (masked → masked), so the project refreshes as-is. The real map, which links masked numbers back to real ones, is kept private.
-- `source/update_po_map.py` adds new POs to a map while keeping existing mappings stable.
+- `source/update_po_map.py` adds new POs to a map while keeping existing mappings stable. It needs `openpyxl` (`pip install -r source/requirements.txt`).
 
 ## Open it yourself
 
