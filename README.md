@@ -88,9 +88,9 @@ Sewing Floor.pbip            ← open this
 Sewing Floor.Report/         report pages & visuals (PBIR)
 Sewing.SemanticModel/        tables, measures, relationships (TMDL)
 assets/                      garment images used by the visuals
-data/                        masked workbook, colour map, identity PO map
+data/                        masked workbook, colour map, identity PO map (see data/README.md)
 docs/                        data model, data-quality checks, glossary, banner, screenshots
-source/                      M, DAX, theme and PO-map script for reading/reuse
+source/                      M, DAX, theme and PO-map script for reading/reuse (see source/README.md)
 ```
 
 ## Assumptions & limits
